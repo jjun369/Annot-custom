@@ -6,6 +6,7 @@ import type {
   KnowledgeSnapshot,
   KnowledgeTopic,
 } from '@/lib/knowledge-store';
+import { KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 
 export type MobileKnowledgeKind = 'topic' | 'note';
 
@@ -40,13 +41,6 @@ export interface MobileKnowledgeSourceRef {
   documentTitle?: string;
   page?: number;
 }
-
-const KNOWLEDGE_PROVENANCE_LABELS: Record<string, string> = {
-  literature_claim: '문헌 주장 · literature claim',
-  work_observation: '업무 관찰 · work observation',
-  personal_hypothesis: '개인 가설 · personal hypothesis',
-  ai_inference: 'AI 추론 · AI inference · 확인 전',
-};
 
 let pendingMobileDirtyNotification = false;
 let mobileDirtyNotificationGeneration = 0;
@@ -290,7 +284,10 @@ export async function notifyMobileBridgeOfKnowledgeChange(
 }
 
 export function knowledgeProvenanceLabel(kind?: string): string {
-  return KNOWLEDGE_PROVENANCE_LABELS[kind ?? ''] || '유형 미지정 · 기존 지식 · unspecified legacy knowledge';
+  if (!kind || !(kind in KNOWLEDGE_PROVENANCE_LABELS)) return '유형 미지정 · 기존 지식';
+  return kind === 'ai_inference'
+    ? `${KNOWLEDGE_PROVENANCE_LABELS.ai_inference} · 확인 전`
+    : KNOWLEDGE_PROVENANCE_LABELS[kind as keyof typeof KNOWLEDGE_PROVENANCE_LABELS];
 }
 
 export function getKnowledgeSourceAnchors(

@@ -10,7 +10,7 @@ The user is a reviewer, not a classifier. Ordinary capture must not require a ti
 
 ## Primary flow
 
-1. Paste text or drop multiple `.txt`, `.md`, or `.markdown` files into the inbox. A direct note may optionally be marked as a literature claim, work observation, or personal hypothesis. A deliberately selected PNG/JPEG diagram, screenshot, or photo (up to 10 MB) may accompany a short explanation as one local image memo.
+1. Paste text or drop multiple `.txt`, `.md`, or `.markdown` files into the inbox. Direct manual notes default to `general_note` and may optionally be marked as `personal_hypothesis`, `work_observation`, `literature_claim`, `learned_from_others`, or `practical_knowhow`. A deliberately selected PNG/JPEG diagram, screenshot, or photo (up to 10 MB) may accompany a short explanation as one local image memo.
 2. A Reader highlight or persisted AI answer may use `지식 후보로 보내기` to enter the same inbox with its existing source anchor and explicit provenance class. This is not a direct wiki write.
 3. Exact duplicate text contents are skipped by SHA-256 regardless of filename. Image notes additionally include immutable image hashes, so the same explanation with a different diagram remains a distinct capture; identical image bytes are stored once.
 4. Run one note, the next ten, or the explicitly confirmed full queue. Processing is sequential, stops on the first error, supports both stop-after-current and immediate cancellation, and never creates uncontrolled concurrent Codex turns. Each Codex execution has a 285-second application timeout and the app does not automatically retry it.

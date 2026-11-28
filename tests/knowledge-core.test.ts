@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
+import { KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS, KNOWLEDGE_PROVENANCE_LABELS, knowledgePromotionKinds } from '@/lib/knowledge-provenance';
 
 let store: typeof import('@/lib/knowledge-store');
 
@@ -181,6 +182,32 @@ describe('knowledge store v2', () => {
 });
 
 describe('knowledge provenance and human review attention', () => {
+  test('round-trips additive manual provenance kinds and keeps legacy IDs and AI origin intact', async () => {
+    const kinds = ['general_note', 'learned_from_others', 'practical_knowhow'] as const;
+    const captured = await store.captureKnowledgeNotes(kinds.map((kind) => ({
+      text: `synthetic provenance roundtrip ${kind}`,
+      sourceName: `${kind}.md`,
+      provenance: { kind },
+    })));
+    const persisted = await store.getKnowledgeSnapshot();
+    for (const note of captured.captured) {
+      expect(persisted.notes.find((item) => item.id === note.id)?.provenance).toEqual(note.provenance);
+    }
+    for (const kind of ['literature_claim', 'work_observation', 'personal_hypothesis', 'ai_inference'] as const) {
+      expect(store.normalizeKnowledgeProvenance({ kind })?.kind).toBe(kind);
+    }
+    expect(store.normalizeKnowledgeProvenance({ kind: 'ai_inference', ai: { answerId: 'answer-1', provider: 'codex' } }))
+      .toMatchObject({ kind: 'ai_inference', ai: { answerId: 'answer-1', provider: 'codex' } });
+    expect(KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS.map(({ value }) => value)).toEqual([
+      'general_note', 'personal_hypothesis', 'work_observation', 'literature_claim', 'learned_from_others', 'practical_knowhow',
+    ]);
+    expect(KNOWLEDGE_PROVENANCE_LABELS).toMatchObject({
+      general_note: '일반 메모', learned_from_others: '전해 들은 내용', practical_knowhow: '경험·노하우', ai_inference: 'AI 답변',
+    });
+    expect(knowledgePromotionKinds('ai_inference')).toEqual(['ai_inference']);
+    expect(knowledgePromotionKinds('literature_claim')).toEqual(KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS.map(({ value }) => value));
+  });
+
   test('keeps provenance and reader anchors additive through the inbox and accepted topic', async () => {
     const note = await store.captureKnowledgeNote(
       '논문 원문에서 확인한 공정 조건은 장비 조건에 따라 달라질 수 있다.',

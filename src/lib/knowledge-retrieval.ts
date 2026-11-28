@@ -1,4 +1,5 @@
 import type { KnowledgeNote, KnowledgeProvenanceKind, KnowledgeSnapshot, KnowledgeTopic } from '@/lib/knowledge-store';
+import { knowledgeProvenanceLabel as getKnowledgeProvenanceLabel } from '@/lib/knowledge-provenance';
 import type { ChatSourceContext, TreeNode } from '@/types';
 
 export type KnowledgeRetrievalFilter = 'all' | 'topics' | 'sources' | KnowledgeProvenanceKind;
@@ -88,13 +89,7 @@ function noteSearchableText(note: KnowledgeNote): string {
 }
 
 export function knowledgeProvenanceLabel(kind: KnowledgeProvenanceKind | undefined): string {
-  switch (kind) {
-    case 'literature_claim': return '문헌 주장';
-    case 'work_observation': return '업무 관찰';
-    case 'personal_hypothesis': return '개인 가설';
-    case 'ai_inference': return 'AI 추론';
-    default: return '유형 미지정';
-  }
+  return getKnowledgeProvenanceLabel(kind);
 }
 
 export function searchKnowledgeRecords(

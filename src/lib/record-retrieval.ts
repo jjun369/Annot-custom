@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getKnowledgeSnapshot } from '@/lib/knowledge-store';
+import { KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 import { listSidecarHighlights, listSidecarVisualRegions } from '@/lib/highlight-sidecar';
 import { getDocumentById, listDocuments } from '@/lib/research-db';
 import { getStudioSnapshot, type StudioDraft, type StudioSource } from '@/lib/sources-studio';
@@ -44,10 +45,7 @@ export interface LibraryRecordSearchResult {
   status: LibraryRecordSearchStatus;
 }
 
-const PROVENANCE_LABELS: Record<string, string> = {
-  literature_claim: '문헌 주장', work_observation: '업무 관찰',
-  personal_hypothesis: '개인 가설', ai_inference: 'AI 추론',
-};
+const PROVENANCE_LABELS: Record<string, string> = KNOWLEDGE_PROVENANCE_LABELS;
 
 function provenanceForStudio(source: StudioSource): string {
   if (source.origin === 'wiki') return `정리된 위키 · ${source.originLabel}`;

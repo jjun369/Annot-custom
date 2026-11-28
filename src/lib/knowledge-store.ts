@@ -5,13 +5,14 @@ import path from 'path';
 import { getWorkspaceRoot } from '@/lib/annot-sessions';
 import { normalizeChatSourceContext } from '@/lib/ai-providers/source-context';
 import { notifyMobileBridgeOfKnowledgeChange } from '@/lib/mobile-knowledge';
+import { KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 import type { ChatSourceContext } from '@/types';
 
 export type KnowledgeNoteStatus = 'inbox' | 'review' | 'integrated' | 'dismissed' | 'error';
 export type KnowledgeReviewStatus = 'pending' | 'accepted' | 'rejected';
 export type KnowledgeReviewKind = 'create' | 'update' | 'conflict';
 export type KnowledgeConflictStatus = 'open' | 'resolved' | 'dismissed';
-export type KnowledgeProvenanceKind = 'literature_claim' | 'work_observation' | 'personal_hypothesis' | 'ai_inference';
+export type KnowledgeProvenanceKind = 'general_note' | 'literature_claim' | 'work_observation' | 'personal_hypothesis' | 'learned_from_others' | 'practical_knowhow' | 'ai_inference';
 export type KnowledgeReviewReason = 'manual' | 'source_changed';
 
 /**
@@ -229,12 +230,7 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
-const PROVENANCE_KINDS: readonly KnowledgeProvenanceKind[] = [
-  'literature_claim',
-  'work_observation',
-  'personal_hypothesis',
-  'ai_inference',
-];
+const PROVENANCE_KINDS = Object.keys(KNOWLEDGE_PROVENANCE_LABELS) as KnowledgeProvenanceKind[];
 
 function optionalIsoDate(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;

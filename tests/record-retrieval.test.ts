@@ -72,7 +72,7 @@ describe('bounded local record retrieval', () => {
     const pageTwo = await retrieveDocumentRecords({ documentId: 'doc-a', query: 'oxide migration', page: 2 });
     expect(pageTwo.records).toContainEqual(expect.objectContaining({ id: 'knowledge:note-1', excerpt: expect.stringContaining('CURRENT edited') }));
     expect(pageTwo.records.some((record) => record.excerpt.includes('OLD oxide migration memo'))).toBe(false);
-    expect(pageTwo.records.some((record) => record.provenanceLabel === '개인 가설')).toBe(true);
+    expect(pageTwo.records.some((record) => record.provenanceLabel === '생각·아이디어')).toBe(true);
   });
 
   test('retrieves cross-library notes and visual-region text, never image bytes', async () => {

@@ -120,7 +120,7 @@ describe('mobile knowledge selection', () => {
     expect(text).toContain('휴대폰 읽기 주제');
     expect(text).toContain('정리된 지식 주제');
     expect(text).toContain('캡처한 원문 메모');
-    expect(text).toContain('AI 추론');
+    expect(text).toContain('AI 답변');
     expect(text).toContain('출퇴근 메모');
     expect(text).toContain('한국어 본문과 긴 URL을 함께 읽습니다.');
     expect(text).toContain('https://example.test/');

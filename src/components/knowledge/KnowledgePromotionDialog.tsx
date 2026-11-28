@@ -7,6 +7,7 @@ import type {
   KnowledgeProvenance,
   KnowledgeProvenanceKind,
 } from '@/lib/knowledge-store';
+import { KNOWLEDGE_PROVENANCE_LABELS, knowledgePromotionKinds } from '@/lib/knowledge-provenance';
 import type { ChatSourceContext } from '@/types';
 
 export interface KnowledgePromotionCandidate {
@@ -26,17 +27,22 @@ interface KnowledgePromotionDialogProps {
 }
 
 const KIND_OPTIONS: Array<{ value: KnowledgeProvenanceKind; label: string; description: string }> = [
-  { value: 'literature_claim', label: '문헌 주장', description: '원문에 실제로 적힌 주장이나 결과' },
-  { value: 'work_observation', label: '업무 관찰', description: '업무 과정에서 직접 관찰·기록한 내용' },
-  { value: 'personal_hypothesis', label: '개인 가설', description: '나의 해석, 추정, 아이디어' },
-  { value: 'ai_inference', label: 'AI 추론', description: 'AI가 자료를 바탕으로 만든 해석·종합' },
+  { value: 'literature_claim', label: KNOWLEDGE_PROVENANCE_LABELS.literature_claim, description: '논문·책·웹 자료에 적힌 내용' },
+  { value: 'work_observation', label: KNOWLEDGE_PROVENANCE_LABELS.work_observation, description: '내가 직접 관찰하거나 실험해 얻은 내용' },
+  { value: 'personal_hypothesis', label: KNOWLEDGE_PROVENANCE_LABELS.personal_hypothesis, description: '내 해석, 추정, 떠오른 아이디어' },
+  { value: 'learned_from_others', label: KNOWLEDGE_PROVENANCE_LABELS.learned_from_others, description: '동료·회의·수업 등에서 들은 내용' },
+  { value: 'practical_knowhow', label: KNOWLEDGE_PROVENANCE_LABELS.practical_knowhow, description: '반복 경험으로 익힌 실용적인 요령' },
+  { value: 'ai_inference', label: KNOWLEDGE_PROVENANCE_LABELS.ai_inference, description: 'AI가 만든 답변이나 종합' },
 ];
 
 function dateLabel(kind: KnowledgeProvenanceKind): string {
   switch (kind) {
     case 'literature_claim': return '발행일 / 근거 날짜 (선택)';
     case 'work_observation': return '관찰일 (선택)';
-    case 'personal_hypothesis': return '작성일 (선택)';
+    case 'personal_hypothesis':
+    case 'learned_from_others':
+    case 'practical_knowhow': return '작성일 (선택)';
+    case 'general_note': return '날짜 (선택)';
     case 'ai_inference': return '생성일 (선택)';
   }
 }
@@ -46,7 +52,7 @@ function today(): string {
 }
 
 export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: KnowledgePromotionDialogProps) {
-  const [kind, setKind] = useState<KnowledgeProvenanceKind>('literature_claim');
+  const [kind, setKind] = useState<KnowledgeProvenanceKind>('general_note');
   const [originDate, setOriginDate] = useState('');
   const [memo, setMemo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,6 +77,8 @@ export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: Kno
   }, [busy, candidate, onClose]);
 
   if (!candidate) return null;
+
+  const lockAiOrigin = candidate.defaultKind === 'ai_inference';
 
   const close = () => {
     if (!busy) onClose();
@@ -138,15 +146,21 @@ export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: Kno
 
         <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           <div className="rounded-xl bg-surface-container px-3 py-3">
-            <div className="text-[11px] font-semibold text-on-surface">유형</div>
+            <div className="text-[11px] font-semibold text-on-surface">출처 유형</div>
+            <p className="mt-1 text-[10px] leading-4 text-on-surface-variant">{lockAiOrigin ? '저장된 AI 답변은 AI 답변 출처로 보존됩니다.' : '어디서 온 정보인지 표시합니다. 사실 여부나 신뢰도를 뜻하지 않습니다.'}</p>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {KIND_OPTIONS.map((option) => (
+              {KIND_OPTIONS.filter((option) => knowledgePromotionKinds(candidate.defaultKind).includes(option.value)).map((option) => (
                 <label key={option.value} className={`cursor-pointer rounded-lg border px-3 py-2 ${kind === option.value ? 'border-primary bg-primary-container/50' : 'border-outline-variant/25 bg-surface-container-lowest'}`}>
                   <input type="radio" name="knowledge-provenance-kind" value={option.value} checked={kind === option.value} onChange={() => setKind(option.value)} className="sr-only" />
                   <span className="block text-[11px] font-semibold text-on-surface">{option.label}</span>
                   <span className="mt-0.5 block text-[10px] leading-4 text-on-surface-variant">{option.description}</span>
                 </label>
               ))}
+              {!lockAiOrigin && <label className={`cursor-pointer rounded-lg border px-3 py-2 ${kind === 'general_note' ? 'border-primary bg-primary-container/50' : 'border-outline-variant/25 bg-surface-container-lowest'}`}>
+                <input type="radio" name="knowledge-provenance-kind" value="general_note" checked={kind === 'general_note'} onChange={() => setKind('general_note')} className="sr-only" />
+                <span className="block text-[11px] font-semibold text-on-surface">{KNOWLEDGE_PROVENANCE_LABELS.general_note}</span>
+                <span className="mt-0.5 block text-[10px] leading-4 text-on-surface-variant">{KNOWLEDGE_PROVENANCE_LABELS.general_note} · 출처를 따로 지정하지 않은 메모</span>
+              </label>}
             </div>
           </div>
 

@@ -36,7 +36,7 @@ describe('Knowledge retrieval', () => {
   test('finds unprocessed source note text and its provenance while preserving topic search', () => {
     const sourceResults = searchKnowledgeRecords(fixture, 'decreased panel', 'all');
     expect(sourceResults).toHaveLength(1);
-    expect(sourceResults[0]).toMatchObject({ kind: 'source', id: 'source-1', detail: expect.stringContaining('업무 관찰'), preview: expect.stringContaining('decreased') });
+    expect(sourceResults[0]).toMatchObject({ kind: 'source', id: 'source-1', detail: expect.stringContaining('직접 관찰·실험'), preview: expect.stringContaining('decreased') });
 
     const topicResults = searchKnowledgeRecords(fixture, 'warm threshold', 'topics');
     expect(topicResults).toHaveLength(1);

@@ -1091,7 +1091,7 @@ async function buildMobilePdf(
   if (knowledge.topics.length || knowledge.notes.length) {
     newMobilePage(composer);
     addText(composer, '선택한 Knowledge와 캡처 메모', { size: 17, bold: true, gapAfter: 4 });
-    addText(composer, '선택한 현재 주제와 캡처 원문 메모를 문서 기록과 구분해 표시합니다. AI 추론은 확인 전 원본으로 남습니다.', {
+    addText(composer, '선택한 현재 주제와 캡처 원문 메모를 문서 기록과 구분해 표시합니다. AI 답변은 확인 전 원본으로 남습니다.', {
       size: 9.5,
       color: rgb(0.36, 0.4, 0.44),
       gapAfter: 11,

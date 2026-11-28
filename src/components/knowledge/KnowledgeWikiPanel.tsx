@@ -19,10 +19,10 @@ import remarkGfm from 'remark-gfm';
 import type { ChatSourceContext } from '@/types';
 import type {
   KnowledgeNote,
-  KnowledgeProvenanceKind,
   KnowledgeRevisionTrashItem,
   KnowledgeTopic,
 } from '@/lib/knowledge-store';
+import { knowledgeProvenanceLabel } from '@/lib/knowledge-provenance';
 
 interface KnowledgeWikiPanelProps {
   topic: KnowledgeTopic;
@@ -39,17 +39,6 @@ interface KnowledgeWikiPanelProps {
   onRequestReview: () => Promise<void>;
   onCompleteReview: () => Promise<void>;
   onOpenSource: (anchor: ChatSourceContext) => Promise<boolean>;
-}
-
-const PROVENANCE_LABELS: Record<KnowledgeProvenanceKind, string> = {
-  literature_claim: '문헌 주장',
-  work_observation: '업무 관찰',
-  personal_hypothesis: '개인 가설',
-  ai_inference: 'AI 추론',
-};
-
-function provenanceLabel(kind: KnowledgeProvenanceKind | undefined): string {
-  return kind ? PROVENANCE_LABELS[kind] : '유형 미지정 · 기존 지식';
 }
 
 function anchorLabel(anchor: NonNullable<KnowledgeNote['sourceAnchors']>[number]): string | null {
@@ -160,7 +149,7 @@ export function KnowledgeWikiPanel({
 
       <section className="mt-4 rounded-xl bg-surface-container-low p-3" aria-label="지식 출처와 내가 확인한 상태">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="rounded-full border border-outline-variant/25 bg-white px-2 py-1 text-[10px] font-bold text-on-surface-variant">{provenanceLabel(topic.provenance?.kind)}</span>
+          <span className="rounded-full border border-outline-variant/25 bg-white px-2 py-1 text-[10px] font-bold text-on-surface-variant">{knowledgeProvenanceLabel(topic.provenance?.kind)}</span>
           {reviewRequested ? (
             <button type="button" onClick={() => void completeReview()} disabled={reviewBusy} className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-[10px] font-bold text-on-primary disabled:opacity-50"><CheckCircle2 size={11} />다시 확인함</button>
           ) : (
@@ -197,7 +186,7 @@ export function KnowledgeWikiPanel({
           {topic.sourceNoteIds.map((id) => {
             const note = notes.find((item) => item.id === id);
             if (!note) return null;
-            return <div key={id} className="rounded-lg bg-white p-3"><div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-outline"><span>{note.sourceName} · {dateLabel(note.createdAt)}</span><span className="font-semibold text-on-surface-variant">{provenanceLabel(note.provenance?.kind)}</span>{note.provenance?.originDate && <span>원본 날짜 {note.provenance.originDate}</span>}</div>{note.sourceAnchors?.map((source, index) => <div key={`${source.id}-${index}`} className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low px-2.5 py-2"><span className="text-[10px] font-semibold text-on-surface-variant">{anchorLabel(source) || '저장된 원문 위치'}</span>{source.documentId && source.page ? <button type="button" onClick={() => void openSource(source)} className="rounded-md bg-primary-container px-2 py-1 text-[10px] font-bold text-primary">원문 PDF p.{source.page} 열기 · 유효한 저장 영역 강조</button> : <span className="text-[10px] text-outline">PDF 페이지 연결 정보 없음</span>}{source.scope === 'selection' && <span className="text-[10px] text-outline">텍스트 선택은 다시 만들지 않음</span>}</div>)}<p className="mt-1 whitespace-pre-wrap text-[11px] leading-5">{note.rawText}</p></div>;
+            return <div key={id} className="rounded-lg bg-white p-3"><div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-outline"><span>{note.sourceName} · {dateLabel(note.createdAt)}</span><span className="font-semibold text-on-surface-variant">{knowledgeProvenanceLabel(note.provenance?.kind)}</span>{note.provenance?.originDate && <span>원본 날짜 {note.provenance.originDate}</span>}</div>{note.sourceAnchors?.map((source, index) => <div key={`${source.id}-${index}`} className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low px-2.5 py-2"><span className="text-[10px] font-semibold text-on-surface-variant">{anchorLabel(source) || '저장된 원문 위치'}</span>{source.documentId && source.page ? <button type="button" onClick={() => void openSource(source)} className="rounded-md bg-primary-container px-2 py-1 text-[10px] font-bold text-primary">원문 PDF p.{source.page} 열기 · 유효한 저장 영역 강조</button> : <span className="text-[10px] text-outline">PDF 페이지 연결 정보 없음</span>}{source.scope === 'selection' && <span className="text-[10px] text-outline">텍스트 선택은 다시 만들지 않음</span>}</div>)}<p className="mt-1 whitespace-pre-wrap text-[11px] leading-5">{note.rawText}</p></div>;
           })}
         </div>
       </details>

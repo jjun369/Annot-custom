@@ -77,6 +77,8 @@ Codex 자체는 설정 화면의 **업데이트** 버튼으로 공식 최신 안
 
 ## 개발
 
+PC 초기화 후 개발을 이어가려면 [새 세션 인수인계](./docs/SESSION_HANDOFF_KO.md)와 [PC 초기화 복구 안내](./docs/PC_RESET_RECOVERY_KO.md)를 먼저 읽으세요. GitHub 소스 백업과 PDF·공부 기록을 포함한 Library 전체 백업은 별도로 보관해야 합니다.
+
 요구 사항:
 
 - Node.js 24 이상

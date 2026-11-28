@@ -31,6 +31,7 @@ import { KnowledgeWikiPanel } from '@/components/knowledge/KnowledgeWikiPanel';
 import { AppHeader } from '@/components/layout/AppHeader';
 import type { CodexSetupStatus } from '@/lib/codex-setup';
 import { isKnowledgeChatGptOAuth } from '@/lib/knowledge-auth';
+import { KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS, KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 import { normalizeKnowledgeText, splitKnowledgeText } from '@/lib/knowledge-split';
 import type {
   KnowledgeFolderPreview,
@@ -93,18 +94,14 @@ function isOriginDate(value: string): boolean {
   return /^\d{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?$/.test(value);
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export default function KnowledgePage() {
   const router = useRouter();
   const [data, setData] = useState<KnowledgeSnapshot>(EMPTY);
   const [view, setView] = useState<View>('inbox');
   const [noteText, setNoteText] = useState('');
   const [noteImage, setNoteImage] = useState<File | null>(null);
-  const [noteProvenanceKind, setNoteProvenanceKind] = useState<KnowledgeProvenanceKind>('personal_hypothesis');
-  const [noteOriginDate, setNoteOriginDate] = useState(today);
+  const [noteProvenanceKind, setNoteProvenanceKind] = useState<KnowledgeProvenanceKind>('general_note');
+  const [noteOriginDate, setNoteOriginDate] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [codexStatus, setCodexStatus] = useState<CodexSetupStatus | null>(null);
   const [authCheckError, setAuthCheckError] = useState('');
@@ -711,18 +708,16 @@ export default function KnowledgePage() {
                 <textarea value={noteText} onChange={(event) => setNoteText(event.target.value)} placeholder="기술 메모, 관찰, 질문, 실험 결과, 나중에 확인할 것…" className="h-48 w-full resize-y bg-transparent text-sm leading-7 outline-none placeholder:text-outline" maxLength={100_000} />
                 <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t border-outline-variant/20 pt-3">
                   <div className="flex flex-wrap items-end gap-2">
-                    <label className="block text-[10px] font-semibold text-on-surface-variant">메모 성격
+                    <label className="block text-[10px] font-semibold text-on-surface-variant">출처 유형
                       <select value={noteProvenanceKind} onChange={(event) => setNoteProvenanceKind(event.target.value as KnowledgeProvenanceKind)} className="mt-1 block h-8 rounded-lg border border-outline-variant/30 bg-white px-2 text-[11px] text-on-surface outline-none">
-                        <option value="personal_hypothesis">개인 가설</option>
-                        <option value="work_observation">업무 관찰</option>
-                        <option value="literature_claim">문헌 주장</option>
+                        {KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </select>
                     </label>
-                    <label className="block text-[10px] font-semibold text-on-surface-variant">원본 날짜 (선택)
+                    <label className="block text-[10px] font-semibold text-on-surface-variant">날짜 (선택)
                       <input value={noteOriginDate} onChange={(event) => setNoteOriginDate(event.target.value)} maxLength={10} placeholder="YYYY-MM-DD" className="mt-1 h-8 w-32 rounded-lg border border-outline-variant/30 bg-white px-2 text-[11px] text-on-surface outline-none" />
                     </label>
                   </div>
-                  <p className="w-full text-[10px] leading-4 text-on-surface-variant">출처와 성격을 표시하는 정보이며, 사실 여부나 신뢰도를 의미하지 않습니다. 그림은 PNG/JPEG 10MB 이하 한 장만 붙일 수 있고, 설명 텍스트만 원격 AI 정리 대상으로 선택할 수 있습니다.</p>
+                  <p className="w-full text-[10px] leading-4 text-on-surface-variant">{KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS.find((option) => option.value === noteProvenanceKind)?.description}. 출처 유형은 어디서 온 정보인지 나타내며 사실 여부나 신뢰도를 뜻하지 않습니다. 그림은 PNG/JPEG 10MB 이하 한 장만 붙일 수 있고, 설명 텍스트만 원격 AI 정리 대상으로 선택할 수 있습니다.</p>
                   <div className="flex flex-wrap items-center justify-end gap-2"><span className="text-[10px] text-outline">{noteText.length.toLocaleString()}자 · 입력 중인 초안은 이 PC에 자동 저장됩니다</span><label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-bold"><ImagePlus size={14} />{noteImage ? `그림 첨부됨 · ${noteImage.name}` : '그림 첨부'}<input ref={imageInput} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(event) => { setNoteImage(event.target.files?.[0] ?? null); }} /></label><label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-bold"><Upload size={14} />파일 여러 개<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple className="hidden" onChange={(event) => { if (event.target.files) void captureFiles(event.target.files); event.target.value = ''; }} /></label><button onClick={() => void captureText()} disabled={!noteText.trim() || captureBusy} className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary disabled:opacity-40">{captureBusy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}{noteImage ? '이미지 메모 보관' : '메모 보관'}</button></div>
                 </div>
               </div>
@@ -756,7 +751,7 @@ export default function KnowledgePage() {
               <label className="relative min-w-56 flex-1"><Search size={13} className="absolute left-3 top-2.5 text-outline" /><input value={sourceSearch} onChange={(event) => { setSourceSearch(event.target.value); setTopicVisible(50); }} placeholder="주제, 원본 메모, 인용, 출처에서 찾기" className="w-full rounded-lg bg-surface-container-low py-2 pl-8 pr-3 text-xs outline-none" /></label>
               <select value={sourceFilter} onChange={(event) => { setSourceFilter(event.target.value as KnowledgeRetrievalFilter); setTopicVisible(50); }} aria-label="검색 범위" className="rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-xs">
                 <option value="all">주제와 원본</option><option value="topics">정리된 주제</option><option value="sources">원본 메모</option>
-                <option value="literature_claim">문헌 주장</option><option value="work_observation">업무 관찰</option><option value="personal_hypothesis">개인 가설</option><option value="ai_inference">AI 추론</option>
+                {Object.entries(KNOWLEDGE_PROVENANCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
             <div className="grid min-h-[calc(100vh-11rem)] gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">

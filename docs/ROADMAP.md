@@ -1,5 +1,16 @@
 # Roadmap
 
+## Completed PC reset source handoff (2026-11-28)
+
+- Preserve the latest local Knowledge provenance work and historical review notes in the source backup. Add a Korean new-session handoff with the product contract, code map, recent work, current checks and unresolved-work references.
+- Add clone/install/rebuild and private Library recovery instructions, linked from README and AGENTS. Off-PC private Library backup and restore verification remain separate user-data tasks, not a result of the source push.
+
+## Completed Knowledge provenance selector follow-up (2026-10-16, working tree)
+
+- Make source labels easier to recognize and expand direct-note origins to general note, ideas, firsthand observation/experiments, material read, information heard from others, and experience-based knowhow. Default ordinary notes to general note; keep AI answer origin protected.
+- Existing provenance IDs remain readable and are not rewritten. New kinds are additive within Knowledge format 2; no schema, backup, or migration change.
+- Synthetic persistence, labels/retrieval, AI-origin guard, all static checks, full tests, production build, and unpacked Windows app smoke-test passed. Packaged Knowledge HTML and a static JavaScript chunk match their production outputs by SHA-256; renderer visual QA was not performed. Details are recorded in `CURRENT_STATE.md`.
+
 ## Completed first-use recovery follow-up (2026-10-09)
 
 - Let a first-run reader enter the local Library without installing optional PDF tools or connecting AI. Keep both setup steps explicitly available when requested.

@@ -22,12 +22,15 @@ Direct notes in Knowledge can also be identified as a personal hypothesis, work 
 
 | Stored value | UI label | Meaning |
 | --- | --- | --- |
-| `literature_claim` | 문헌 주장 | A statement actually present in a paper or other source. |
-| `work_observation` | 업무 관찰 | A direct observation from the user’s work. |
-| `personal_hypothesis` | 개인 가설 | The user’s interpretation, assumption, or idea. |
-| `ai_inference` | AI 추론 | An AI-produced explanation or synthesis. |
+| `general_note` | 일반 메모 | A manual note without a more specific origin selected. |
+| `personal_hypothesis` | 생각·아이디어 | The user’s interpretation, assumption, or idea. |
+| `work_observation` | 직접 관찰·실험 | A firsthand observation or experiment outcome. |
+| `literature_claim` | 자료에서 읽은 내용 | Content read in a paper, book, website, or other material. |
+| `learned_from_others` | 전해 들은 내용 | Information heard from colleagues, meetings, classes, or other people. |
+| `practical_knowhow` | 경험·노하우 | Practical tacit tips learned through experience. |
+| `ai_inference` | AI 답변 | An AI-produced answer or synthesis; reserved for AI-origin captures. |
 
-The class is an origin label only. It is not a confidence score, accuracy rating, or permission to auto-promote content. An AI answer remains `AI 추론` even if it has a source anchor; a user may deliberately change the class only after checking the actual source.
+The selector defaults to `일반 메모`; the manual options carry short descriptions to distinguish firsthand observation, information heard from another person, and practical experience. The class is an origin label only. It is not a confidence score, accuracy rating, or permission to auto-promote content. AI promotions remain `AI 답변` even if they have a source anchor. The original four IDs remain valid and unchanged; the three manual IDs are additive within the existing format-2 JSON, with no schema or backup version change. Old notes without provenance remain unmodified.
 
 ## Dates and review attention
 

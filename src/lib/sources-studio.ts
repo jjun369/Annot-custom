@@ -5,6 +5,7 @@ import path from 'node:path';
 import { getWorkspaceRoot } from '@/lib/annot-sessions';
 import { listDocuments } from '@/lib/research-db';
 import { getKnowledgeSnapshot, captureKnowledgeNotes } from '@/lib/knowledge-store';
+import { KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 import type { KnowledgeNote } from '@/lib/knowledge-store';
 import type { ResearchDocument } from '@/types';
 import { makeStudioExcerpt } from '@/lib/sources-studio-shared';
@@ -263,11 +264,7 @@ function metadataFor(store: StudioStore, id: string): SourceMetadata | undefined
 }
 
 function knowledgeOriginLabel(note: KnowledgeNote): string {
-  const labels: Record<string, string> = {
-    literature_claim: '문헌 주장', work_observation: '업무 관찰',
-    personal_hypothesis: '개인 가설', ai_inference: 'AI 추론',
-  };
-  return note.provenance?.kind ? labels[note.provenance.kind] ?? note.sourceName : note.sourceName;
+  return note.provenance?.kind ? KNOWLEDGE_PROVENANCE_LABELS[note.provenance.kind] ?? note.sourceName : note.sourceName;
 }
 
 function sourceAnchorsForReader(note: KnowledgeNote): StudioSource['readerTargets'] {

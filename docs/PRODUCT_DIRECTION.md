@@ -19,7 +19,7 @@ Product principles:
 - A reader may create a deliberate, read-only mobile PDF projection in a separately selected sync folder. This is a derived convenience copy, never live library/cloud synchronization or a second source of truth.
 - Unstructured personal notes may enter a review-gated knowledge inbox. Codex proposes topic updates or conflicts, but never overwrites the source note or wiki without user approval.
 
-The experimental knowledge area turns loose technical notes into a personal topic wiki. Reader highlights and AI answers may enter its immutable inbox only after the user confirms a provenance class: `문헌 주장`, `업무 관찰`, `개인 가설`, or `AI 추론`. This classification describes origin, not truth, quality, or confidence. It uses the existing Codex sign-in rather than a direct model API, sends only locally selected candidate topics, and preserves source-note provenance and revision history.
+The experimental knowledge area turns loose technical notes into a personal topic wiki. Direct notes default to `일반 메모`; readers can also label `생각·아이디어`, `직접 관찰·실험`, `자료에서 읽은 내용`, `전해 들은 내용`, or `경험·노하우`. Reader highlights retain their literature origin and AI answers retain `AI 답변`. These labels describe where content came from, not its truth, quality, or confidence. The existing Codex sign-in, bounded candidate selection, and source-note/revision history remain in place.
 
 Publication age alone is never a reason to relabel, expire, hide, or replace knowledge. A user may explicitly request a topic revisit; completing that revisit writes only a last-reviewed time, not a synthetic content revision. Actual source-content replacement remains governed by the existing stable-document identity conflict flow.
 
