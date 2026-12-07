@@ -16,16 +16,19 @@ PageDock은 PDF를 한곳에 모아 읽고, 표시하고, 모르는 문장을 �
 
 ## 일반 사용자 설치
 
-1. GitHub Releases에서 `PageDock-Setup-버전.exe`를 받습니다.
+1. [PageDock GitHub Releases](https://github.com/jjun369/PageDock-Releases/releases/latest)에서 `PageDock-Setup-버전.exe`를 받습니다.
 2. 설치 파일을 실행하고 기본 위치에 설치합니다.
 3. PageDock의 첫 실행 안내를 따라 라이브러리와 선택적 AI 연결을 준비합니다.
 
 사용자가 Node.js, npm, Python 명령어 또는 터미널을 직접 사용할 필요는 없습니다.
 
+### Electron에서 옮기기
+
+Electron에서 **PDF를 포함한 전체 ZIP**을 만든 뒤 Electron을 종료합니다. Tauri에서 **설정 → 복구 ZIP 가져오기**로 복원합니다. 기존 라이브러리를 직접 열려면 두 앱을 동시에 실행하지 말고 Tauri의 설정에서 실제 라이브러리 폴더를 지정합니다. 다른 PC에서는 선택적 AI 계정에 다시 연결합니다. Electron으로 돌아갈 때는 Tauri를 먼저 종료합니다.
+
 ### 첫 실행에서 일어나는 일
 
-- 새 사용자의 기본 라이브러리는 `문서\PageDock Library`입니다.
-- 기존 `~/Annot` 라이브러리나 설정이 있으면 그대로 이어서 사용합니다.
+- Tauri의 기본 라이브러리는 `문서\PageDock Tauri Preview`이며 0.10.0 시험판에서 사용한 위치를 이어서 씁니다.
 - PDF를 추가하면 원본은 건드리지 않고 PageDock Library로 복사합니다.
 - 같은 내용의 PDF는 SHA-256으로 감지해 중복 복사하지 않습니다.
 - 파일명이나 폴더가 바뀌어도 안정적인 문서 ID와 SHA-256으로 메모·하이라이트·프로젝트 연결을 복구합니다.
@@ -41,7 +44,7 @@ PageDock은 PDF를 한곳에 모아 읽고, 표시하고, 모르는 문장을 �
 - PDF를 제외한 연구 데이터는 하루 한 번 자동 백업하며 최근 3개를 유지합니다. 사용자가 내려받은 수동 전체 ZIP은 자동으로 지우지 않습니다. 리서치 DB는 이식 가능한 JSON으로 저장됩니다.
 - 전체 ZIP 내보내기에는 PDF와 메모, 하이라이트, 복습 카드, 대화 기록이 포함됩니다.
 - 로그인 토큰은 백업 파일에 포함하지 않습니다.
-- ZIP 가져오기 전에는 PDF를 제외한 안전 백업을 자동으로 한 번 더 만듭니다. Python이 없어도 512MB 이하 백업은 복원할 수 있습니다.
+- ZIP 가져오기 전에는 PDF를 제외한 안전 백업을 자동으로 한 번 더 만듭니다. ZIP 복원과 PDF 본문 색인은 번들에 포함된 런타임을 사용합니다.
 - 기존 Annot 백업 형식과 내부 `.annot` 데이터는 호환성을 위해 계속 지원합니다.
 - 설정에서 Google Drive·OneDrive·Dropbox 같은 별도 연결 폴더를 지정하면, 직접 고른 모바일 보관함의 공부 기록을 `PageDock-Mobile.pdf` 한 파일로 발행할 수 있습니다. 이는 읽기 전용 파생 사본이며 라이브러리 자체를 동기화하지 않습니다. 변경 후 자동 발행은 기본적으로 꺼져 있고, 필요할 때만 켜거나 직접 발행할 수 있습니다.
 - 연결 폴더의 자동 백업도 최신 3개를 별도로 유지합니다. PDF가 포함된 수동 전체 백업은 `Backups/Manual`에 만들며 자동으로 삭제하지 않습니다.
@@ -71,7 +74,7 @@ Codex 정밀분석은 사용자가 선택한 자료만 분석하며 원문 근�
 
 모델 선택기의 **자동 (Codex 권장 모델)** 은 모델 ID를 고정하지 않습니다. Codex가 계정과 설치 버전에 맞는 권장 모델을 선택하므로 후속 모델이 제공되어도 PageDock 소스를 수정할 필요가 없습니다. OpenCodex 계정 연결 방식에서는 인증된 모델 목록에서 권장 모델을 확인합니다.
 
-PageDock은 실행 후 GitHub Releases에서 새 버전을 확인합니다. 업데이트가 있으면 사용자 동의를 받은 뒤 백그라운드에서 받고, 재시작 또는 앱 종료 시 설치합니다. PDF와 공부 기록은 업데이트 대상에 포함되지 않습니다.
+Tauri에서는 설정의 **업데이트 확인**에서 새 버전을 확인합니다. 새 버전은 공식 GitHub Releases에서 내려받아 설치합니다. 설치 파일과 라이브러리는 서로 다른 폴더에 저장됩니다.
 
 Codex 자체는 설정 화면의 **업데이트** 버튼으로 공식 최신 안정 버전을 준비할 수 있습니다.
 
@@ -90,7 +93,7 @@ npm install
 npm run dev
 ```
 
-Electron 개발 창과 Next.js 개발 서버를 함께 실행하려면:
+이전 Electron 개발 창이 필요하면:
 
 ```powershell
 npm run dev:desktop
@@ -102,24 +105,24 @@ npm run dev:desktop
 npm run verify:release
 ```
 
-Windows 설치 파일을 로컬에서 만들려면:
+Windows 설치 파일을 로컬에서 만들려면 [Tauri Windows 빌드 도구](https://v2.tauri.app/start/prerequisites/)와 공식 Windows x64 Node 배포본의 `node.exe` 및 `LICENSE`를 준비합니다. `PAGEDOCK_NODE_EXE`에 그 `node.exe` 경로를 지정한 뒤 실행합니다.
 
 ```powershell
 npm run build:desktop
 ```
 
-결과물은 `dist\PageDock-Setup-버전.exe`에 생성됩니다.
+결과물은 `src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis`에 생성됩니다.
 
 ## 새 버전 배포
 
-애플리케이션 버전의 단일 기준은 `package.json`입니다. 백업 설명 파일과 Electron 설치 파일도 이 버전을 사용합니다.
+릴리스 전 `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `Cargo.lock` 및 태그의 버전을 맞춥니다.
 
 ```powershell
-npm version patch
+git tag -a vX.Y.Z -m "PageDock X.Y.Z"
 git push origin main --follow-tags
 ```
 
-`v*` 태그가 GitHub에 올라오면 `.github/workflows/release.yml`이 Windows 설치 파일과 자동 업데이트 메타데이터를 검사·빌드해 공개 `PageDock-Releases` 저장소에 게시합니다. 비공개 소스 저장소에는 해당 공개 저장소에 쓸 수 있는 `PAGEDOCK_RELEASE_TOKEN` secret이 필요합니다. 기능 추가는 `minor`, 호환되지 않는 변경은 `major` 버전을 사용합니다.
+`v*` 태그가 GitHub에 올라오면 `.github/workflows/release.yml`이 Tauri Windows 설치 파일과 SHA-256을 빌드해 공개 `PageDock-Releases` 저장소에 게시합니다. 소스 저장소에는 공개 배포 저장소에 쓸 수 있는 `PAGEDOCK_RELEASE_TOKEN` secret이 필요합니다.
 
 초기 지인 테스트 이후 공개 배포 전에는 Windows 코드 서명 인증서를 연결해 SmartScreen 경고를 줄여야 합니다.
 
@@ -133,7 +136,7 @@ git push origin main --follow-tags
 
 ## 기술 구성
 
-- Electron 데스크톱 셸
+- Tauri / WebView2 데스크톱 셸과 번들된 Node.js 런타임
 - Next.js / React / Tailwind CSS
 - react-pdf / pdf.js
 - Codex CLI 및 선택적 Claude Code CLI

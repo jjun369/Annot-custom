@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, BookOpenText, CircleHelp, MoreHorizontal, PencilLine, Search, Settings, Telescope } from 'lucide-react';
+import { BookOpen, BookOpenText, CircleHelp, MessageSquare, MoreHorizontal, PencilLine, Search, Settings, Table2, Telescope } from 'lucide-react';
 
 import { HelpDialog } from '@/components/common/HelpDialog';
 import { PageDockMark } from '@/components/common/PageDockMark';
 
-type AppSection = 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings';
+type AppSection = 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings' | 'library-evidence' | 'office';
 
 interface AppHeaderProps {
   active: AppSection;
@@ -24,6 +24,8 @@ const PRIMARY_NAV_ITEMS = [
 
 const SECONDARY_NAV_ITEMS = [
   { id: 'research' as const, href: '/research', label: '리서치', icon: Telescope },
+  { id: 'library-evidence' as const, href: '/library-evidence', label: '근거 대화', icon: MessageSquare },
+  { id: 'office' as const, href: '/office', label: 'Excel 자료', icon: Table2 },
 ];
 
 export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
@@ -59,7 +61,7 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
     };
   }, []);
 
-  const hasSecondaryActive = active === 'research';
+  const hasSecondaryActive = SECONDARY_NAV_ITEMS.some((item) => item.id === active);
 
   return (
     <>

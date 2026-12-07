@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { KnowledgeLinks } from '@/components/knowledge/KnowledgeLinks';
+import { remarkKnowledgeLinks } from '@/lib/knowledge-links';
 
 import type { ChatSourceContext } from '@/types';
 import type {
@@ -27,6 +29,7 @@ import { knowledgeProvenanceLabel } from '@/lib/knowledge-provenance';
 interface KnowledgeWikiPanelProps {
   topic: KnowledgeTopic;
   notes: KnowledgeNote[];
+  linkTitles: ReadonlyMap<string, string>;
   openConflictCount: number;
   trashItems: KnowledgeRevisionTrashItem[];
   dateLabel: (value: string) => string;
@@ -49,6 +52,7 @@ function anchorLabel(anchor: NonNullable<KnowledgeNote['sourceAnchors']>[number]
 export function KnowledgeWikiPanel({
   topic,
   notes,
+  linkTitles,
   openConflictCount,
   trashItems,
   dateLabel,
@@ -70,14 +74,18 @@ export function KnowledgeWikiPanel({
   const [busy, setBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [sourceNotice, setSourceNotice] = useState('');
+  const [editError, setEditError] = useState('');
   const reviewRequested = Boolean(topic.trust?.reviewRequestedAt);
 
   async function save(): Promise<void> {
     setBusy(true);
+    setEditError('');
     try {
       await onEdit({ title, summary, bodyMarkdown, changeNote });
       setEditing(false);
       setChangeNote('');
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : '위키를 저장하지 못했습니다.');
     } finally {
       setBusy(false);
     }
@@ -128,6 +136,7 @@ export function KnowledgeWikiPanel({
           <button onClick={() => setEditing(false)} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-bold text-on-surface-variant">취소</button>
           <button onClick={() => void save()} disabled={busy || !title.trim() || !bodyMarkdown.trim()} className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary disabled:opacity-40"><Save size={13} />새 revision으로 저장</button>
         </div>
+        {editError && <p role="alert" className="mt-3 text-xs text-error">{editError}</p>}
       </article>
     );
   }
@@ -164,7 +173,9 @@ export function KnowledgeWikiPanel({
         {reviewRequested && <p className="mt-2 text-[10px] leading-4 text-on-surface-variant">나중에 다시 볼 표시입니다. 본문과 revision은 바뀌지 않으며, 다시 확인한 시점만 기록합니다.</p>}
       </section>
 
-      <div className="chat-markdown selectable-text mt-6 text-sm leading-7"><ReactMarkdown remarkPlugins={[remarkGfm]}>{topic.bodyMarkdown}</ReactMarkdown></div>
+      <div className="chat-markdown selectable-text mt-6 text-sm leading-7"><ReactMarkdown remarkPlugins={[remarkGfm, [remarkKnowledgeLinks, { titles: linkTitles }]]}>{topic.bodyMarkdown}</ReactMarkdown></div>
+
+      <KnowledgeLinks kind="topic" id={topic.id} />
 
       <details className="mt-8 rounded-xl bg-surface-container-low p-4">
         <summary className="flex cursor-pointer items-center gap-2 text-xs font-bold"><History size={13} />Revision 이력 {topic.revisions.length}개</summary>

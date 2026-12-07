@@ -512,6 +512,7 @@ export async function sendCodexChat(
   messages: ChatMessageInput[],
   model: string,
   extraContext?: string,
+  options?: { signal?: AbortSignal },
 ): Promise<CodexChatResult> {
   const session = await getCodexSession();
   if (!session) {
@@ -557,6 +558,7 @@ export async function sendCodexChat(
 
   const response = await fetch(`${CHATGPT_CODEX_BASE_URL}/responses`, {
     method: 'POST',
+    signal: options?.signal,
     headers: buildCodexHeaders(session),
     body: JSON.stringify({
       model: requestModel,

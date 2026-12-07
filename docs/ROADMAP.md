@@ -1,5 +1,22 @@
 # Roadmap
 
+- PageDock 0.10.0 adopts Tauri as the Windows x64 installer. Collect feedback from daily use on Library migration and the web AI browser handoff.
+- A signed in-place updater requires a maintained signing key and signed release feed.
+- PageDock 0.10.0 adds Studio citation comparison and replacement, plus local PDF/Excel evidence comparison and selected-row handoff to Studio.
+
+- Reader-to-Evidence handoff and saving an Evidence answer to Studio now use stable source IDs. Verify the complete path with a real Codex account before release.
+
+## PageDock Next v2 batch (2026-12-06, working tree)
+
+- Unified search serves Library and Knowledge and includes registered Excel rows. Separate Library evidence sessions use explicit scopes, approved excerpts and server-checked citations.
+- Studio selected-fragment edits and Knowledge links, backlinks and one-way Markdown mirror are available through their existing workspaces. Excel adds row/cell evidence and keeps the registered source available.
+- Verify live CLI confinement before enabling agentic MCP. Validate Windows UI and live account behavior before public release.
+
+## Indexed local search (2026-12-06, working tree)
+
+- Implemented FTS5 discovery and revision-checked navigation for saved Knowledge and Studio records, Reader highlights, regions, PDF chat messages, and Research documents, projects, completed reports and indexed passages. Korean substring lookup uses bigrams alongside existing Research FTS.
+- Extend the current rebuild and pre-write cancellation with background per-source progress. Add a labeled relevance comparison. Consider independent SideChat and folder chats as separate opt-in scopes.
+
 ## Completed PC reset source handoff (2026-11-28)
 
 - Preserve the latest local Knowledge provenance work and historical review notes in the source backup. Add a Korean new-session handoff with the product contract, code map, recent work, current checks and unresolved-work references.

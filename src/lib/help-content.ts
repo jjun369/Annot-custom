@@ -1,4 +1,4 @@
-export type HelpSectionId = 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings';
+export type HelpSectionId = 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings' | 'library-evidence' | 'office';
 export type HelpTabId = 'screen' | 'guide' | 'troubleshooting';
 
 export interface HelpContentGroup {
@@ -14,6 +14,24 @@ export interface ScreenHelpContent {
 }
 
 export const SCREEN_HELP: Record<HelpSectionId, ScreenHelpContent> = {
+  'library-evidence': {
+    eyebrow: '근거 대화',
+    title: '저장된 자료를 근거로 질문하기',
+    summary: '검색 범위와 Codex에 보낼 근거를 각각 선택합니다.',
+    groups: [
+      { title: '근거 검토', items: ['범위를 선택하고 근거를 찾아 체크하세요.', '외부 전송 미리보기에서 인용문을 확인한 뒤 요청을 승인하세요.', 'Reader에서 하이라이트를 바로 담으면 현재 PDF 범위로 열립니다.'] },
+      { title: '답변 활용', items: ['답변의 인용에서 원본을 열어 문맥을 확인할 수 있습니다.', 'Studio 초안으로 저장하면 검증된 인용을 참고 자료로 함께 담습니다.'] },
+    ],
+  },
+  office: {
+    eyebrow: 'Excel 자료',
+    title: 'Excel 시트와 행에서 근거 찾기',
+    summary: '등록한 .xlsx의 헤더와 행 값으로 통합 검색을 할 수 있습니다.',
+    groups: [
+      { title: '파일과 셀', items: ['Excel 파일을 등록하고 시트를 선택하세요.', '수식과 파일에 저장된 계산 값을 셀에서 확인하세요.', '등록한 원본 파일은 이 화면에서 열거나 다운로드할 수 있습니다.'] },
+      { title: '행 근거 사용', items: ['통합 검색 결과에서 해당 시트와 행을 바로 열 수 있습니다.', '근거 대화에서 Excel 파일만 선택한 뒤 보낼 행을 미리 확인할 수 있습니다.'] },
+    ],
+  },
   library: {
     eyebrow: '라이브러리',
     title: 'PDF를 읽고 기록하는 곳',

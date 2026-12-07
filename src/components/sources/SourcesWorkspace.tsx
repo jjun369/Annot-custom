@@ -141,6 +141,7 @@ export function SourcesWorkspace() {
   const [synthesisOpen, setSynthesisOpen] = useState(false);
   const [loadError, setLoadError] = useState('');
   const importRef = useRef<HTMLDivElement>(null);
+  const initialSourceRead = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -153,7 +154,12 @@ export function SourcesWorkspace() {
       const data = body as unknown as SourcePayload;
       setSources(data.sources ?? []);
       setWarnings(data.warnings ?? []);
-      setSelectedId((previous) => (data.sources ?? []).some((source) => source.id === previous) ? previous : data.sources?.[0]?.id ?? '');
+      const requested = initialSourceRead.current ? null : new URLSearchParams(window.location.search).get('source');
+      initialSourceRead.current = true;
+      setSelectedId((previous) => {
+        const preferred = requested ?? previous;
+        return (data.sources ?? []).some((source) => source.id === preferred) ? preferred : data.sources?.[0]?.id ?? '';
+      });
       setLoadError('');
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : '자료를 불러오지 못했습니다.');

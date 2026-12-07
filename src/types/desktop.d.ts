@@ -4,13 +4,13 @@ declare global {
   interface Window {
     pageDockDesktop?: {
       selectDirectory: () => Promise<string | null>;
-      deepseekWeb: {
+      deepseekWeb?: {
         open: () => Promise<{ mode: 'window' | 'focused' | 'external-fallback' }>;
         clearStoredSession: () => Promise<boolean>;
         copyPrompt: (text: string) => Promise<boolean>;
         readClipboardOnUserAction: () => Promise<string>;
       };
-      sideChat: {
+      sideChat?: {
         open: (handoff?: { sourceContext?: import('@/types').ChatSourceContext; pdfPath?: string }) => Promise<{ mode: 'window' | 'focused' }>;
         showWebProvider: (providerId: import('@/types').SideChatWebProviderId) => Promise<{ mode: 'embedded' | 'external-fallback' | 'failed' | 'cancelled' }>;
         hideWebProvider: () => Promise<void>;

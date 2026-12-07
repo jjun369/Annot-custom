@@ -135,7 +135,7 @@ export function WebAiHandoffPanel({ namespace, sessionId, messages, target, ensu
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <button className={control} onClick={() => { setWebEnabled(true); setOpened((v) => v.includes(provider) ? v : [...v, provider]); setRetry((v) => v + 1); }}>웹 탭 열기 / 재시도</button>
+        {viewState !== 'external' && <button className={control} onClick={() => { setWebEnabled(true); setOpened((v) => v.includes(provider) ? v : [...v, provider]); setRetry((v) => v + 1); }}>웹 탭 열기 / 재시도</button>}
         <button className={control} onClick={() => window.open(destination.url, '_blank', 'noopener,noreferrer')}>기본 브라우저로 열기</button>
       </div>
       <details>
@@ -158,7 +158,7 @@ export function WebAiHandoffPanel({ namespace, sessionId, messages, target, ensu
       <p className="text-[10px] text-on-surface-variant">미저장 초안은 앱 전체 종료 후 복구를 보장하지 않습니다. 종료 전 답변을 저장하거나 복사하세요. 저장된 요청·답변은 Library 백업에 포함되며 사이드채팅 안에서만 비교됩니다.</p>
       {status && <p role="status" className="text-xs text-primary">{status}</p>}
     </div>
-    <div ref={host} className="relative min-h-0 flex-1 bg-surface-container">{viewState !== 'embedded' && <p className="p-4 text-xs">{viewState === 'loading' ? '웹 페이지를 여는 중…' : '웹 탭을 다시 열거나 기본 브라우저를 사용하세요. 로그인과 전송은 직접 진행하세요.'}</p>}</div>
+    <div ref={host} className="relative min-h-0 flex-1 bg-surface-container">{viewState !== 'embedded' && <p className="p-4 text-xs">{viewState === 'loading' ? '웹 페이지를 여는 중…' : '기본 브라우저에서 로그인하고 질문을 직접 전송하세요.'}</p>}</div>
     {comparison && <SideChatComparisonDialog question={comparison.question} messages={messages} initial={comparison.perspective} onClose={() => setComparison(null)} onSource={onSource} onReflectionSave={(questionId, text) => onReflectionSave(request?.sessionId || sessionId || '', questionId, text)} />}
   </div>;
 }

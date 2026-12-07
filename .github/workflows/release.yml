@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,11 +24,42 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify release
-        run: npm run verify:release
+      - name: Set up the Windows Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
 
-      - name: Build and publish installer
-        run: npx electron-builder --win nsis --publish always
+      - name: Prepare the bundled Node.js runtime
+        run: |
+          $version = node -p 'process.version'
+          $name = "node-$version-win-x64"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+          $base = "https://nodejs.org/dist/$version"
+          Invoke-WebRequest "$base/$name.zip" -OutFile $archive
+          $list = (Invoke-WebRequest "$base/SHASUMS256.txt").Content -split '\r?\n'
+          $expected = $list | Where-Object { $_ -match "^[a-f0-9]{64}\s+$([regex]::Escape("$name.zip"))$" } | ForEach-Object { ($_ -split '\s+')[0] }
+          if (!$expected -or (Get-FileHash -LiteralPath $archive).Hash -ne $expected) { throw 'Node.js archive checksum mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          "PAGEDOCK_NODE_EXE=$(Join-Path $env:RUNNER_TEMP "$name/node.exe")" >> $env:GITHUB_ENV
+
+      - name: Verify release versions
+        run: |
+          npm run docs:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $native = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($version -ne $native -or $env:GITHUB_REF_NAME -ne "v$version") { throw 'Release versions differ.' }
+
+      - name: Build Windows x64 installer
+        run: npm run build:desktop
+
+      - name: Publish installer and checksum
         env:
           GH_TOKEN: ${{ secrets.PAGEDOCK_RELEASE_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $bundle = Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter '*-setup.exe'
+          if (@($bundle).Count -ne 1) { throw 'Expected exactly one Windows installer.' }
+          $name = "PageDock-Setup-$version.exe"
+          Copy-Item -LiteralPath $bundle.FullName -Destination $name
+          $hash = (Get-FileHash -LiteralPath $name).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -LiteralPath "$name.sha256" -Encoding ascii
+          gh release create $env:GITHUB_REF_NAME $name "$name.sha256" --repo jjun369/PageDock-Releases --title "PageDock $version" --latest --notes "Windows 10/11 x64. This release uses Tauri. Close Electron before opening its Library in Tauri, or import a full Library ZIP into a separate folder. For changes and known limits, see https://github.com/jjun369/Annot-custom/blob/$env:GITHUB_REF_NAME/CHANGELOG.md."

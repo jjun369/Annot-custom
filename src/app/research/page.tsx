@@ -152,6 +152,8 @@ export default function ResearchPage() {
   const [kindDraft, setKindDraft] = useState<ResearchDocument['kind']>('paper');
   const [patentDraft, setPatentDraft] = useState<PatentMetadata | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const initialDocumentRead = useRef(false);
+  const initialReportRead = useRef(false);
   const completedIndexJobs = useRef(new Set<string>());
   const searchRequestVersion = useRef(0);
   const asyncController = useRef(createResearchAsyncController<ResearchDocumentDraft>((left, right) => JSON.stringify(left) === JSON.stringify(right)));
@@ -266,6 +268,23 @@ export default function ResearchPage() {
   }, [kindDraft, patentDraft, selectedDocumentId, titleDraft]);
 
   useEffect(() => { void loadBootstrap(asyncController.current.currentSelection()); }, [loadBootstrap, selectedProjectId]);
+  useEffect(() => {
+    if (!data || initialDocumentRead.current) return;
+    initialDocumentRead.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const project = params.get('project');
+    if (project && data.projects.some((item) => item.id === project)) selectProject(project);
+    const requested = params.get('document');
+    if (requested && data.documents.some((document) => document.id === requested)) selectDocument(requested);
+  }, [data, selectDocument, selectProject]);
+  useEffect(() => {
+    if (!detail || initialReportRead.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const reportId = params.get('report');
+    if (!reportId || params.get('document') !== detail.document.id || !detail.analyses.some((report) => report.id === reportId)) return;
+    initialReportRead.current = true;
+    document.getElementById(`analysis-${reportId}`)?.scrollIntoView({ block: 'start' });
+  }, [detail]);
   useEffect(() => {
     if (!selectedDocumentId) return;
     const hasRunning = detail?.analyses.some((analysis) => analysis.status === 'queued' || analysis.status === 'running');
@@ -962,7 +981,7 @@ export default function ResearchPage() {
                 <h3 className="text-xs font-bold">분석 기록</h3>
                 <div className="mt-2 space-y-3">
                   {detail.analyses.map((analysis) => (
-                    <article key={analysis.id} className="rounded-xl border border-outline-variant/20 p-4">
+                    <article key={analysis.id} id={`analysis-${analysis.id}`} className="rounded-xl border border-outline-variant/20 p-4">
                       <div className="flex items-center justify-between"><span className="text-[10px] font-semibold">{analysis.status === 'succeeded' ? '분석 완료' : analysis.status === 'failed' ? '분석 실패' : '분석 중'}</span><span className="text-[10px] text-outline">{new Date(analysis.createdAt).toLocaleString('ko-KR')}</span></div>
                       {(analysis.status === 'queued' || analysis.status === 'running') && <div className="mt-3 flex items-center gap-2 text-xs text-on-surface-variant"><Loader2 size={13} className="animate-spin" />AI가 원문 근거를 확인하고 있습니다.</div>}
                       {analysis.error && <p className="mt-2 text-xs text-error">{analysis.error}</p>}

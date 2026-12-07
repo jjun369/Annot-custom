@@ -25,9 +25,11 @@ import { useRouter } from 'next/navigation';
 
 import { KnowledgeConflictCard } from '@/components/knowledge/KnowledgeConflictCard';
 import { KnowledgeFolderCard } from '@/components/knowledge/KnowledgeFolderCard';
+import { KnowledgeLinks } from '@/components/knowledge/KnowledgeLinks';
 import { KnowledgeReviewCard } from '@/components/knowledge/KnowledgeReviewCard';
 import { KnowledgeSplitDialog, type SplitDialogSegment } from '@/components/knowledge/KnowledgeSplitDialog';
 import { KnowledgeWikiPanel } from '@/components/knowledge/KnowledgeWikiPanel';
+import { LocalSearch } from '@/components/knowledge/LocalSearch';
 import { AppHeader } from '@/components/layout/AppHeader';
 import type { CodexSetupStatus } from '@/lib/codex-setup';
 import { isKnowledgeChatGptOAuth } from '@/lib/knowledge-auth';
@@ -132,11 +134,29 @@ export default function KnowledgePage() {
   const activeRequest = useRef<AbortController | null>(null);
   const draftLoaded = useRef(false);
   const imageInput = useRef<HTMLInputElement | null>(null);
+  const evidenceNavigationApplied = useRef(false);
 
-  const refresh = useCallback(async () => {
-    const snapshot = await responseJson<KnowledgePagePayload>(await fetch('/api/knowledge', { cache: 'no-store' }));
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const snapshot = await responseJson<KnowledgePagePayload>(await fetch('/api/knowledge', { cache: 'no-store', signal }));
     setData(snapshot);
     setStoreInfo(snapshot.storeInfo);
+    if (!evidenceNavigationApplied.current) {
+      evidenceNavigationApplied.current = true;
+      const params = new URLSearchParams(window.location.search);
+      const note = params.get('note');
+      const topic = params.get('topic');
+      if (note && snapshot.notes.some((item) => item.id === note)) {
+        setView('wiki'); setSelectedSourceNoteId(note); setSelectedTopicId(null); return;
+      }
+      if (topic && snapshot.topics.some((item) => item.id === topic)) {
+        setView('wiki'); setSelectedSourceNoteId(null); setSelectedTopicId(topic); return;
+      }
+      if (note || topic) {
+        setView('wiki');
+        setMessage({ text: '연결된 위키나 원본 메모를 현재 라이브러리에서 찾지 못했습니다.', error: true });
+        return;
+      }
+    }
     setSelectedTopicId((current) => current && snapshot.topics.some((topic) => topic.id === current)
       ? current
       : snapshot.topics[0]?.id ?? null);
@@ -208,6 +228,10 @@ export default function KnowledgePage() {
   const pendingReviews = useMemo(() => data.reviews.filter((review) => review.status === 'pending'), [data.reviews]);
   const openConflicts = useMemo(() => data.conflicts.filter((conflict) => conflict.status === 'open'), [data.conflicts]);
   const selectedTopic = data.topics.find((topic) => topic.id === selectedTopicId) ?? null;
+  const linkTitles = useMemo(() => new Map([
+    ...data.topics.map((topic) => [`topic:${topic.id}`, topic.title] as const),
+    ...data.notes.map((note) => [`note:${note.id}`, note.title || note.sourceName] as const),
+  ]), [data.notes, data.topics]);
   const visibleInboxNotes = inboxNotes.slice(0, inboxVisible);
   const visibleReviews = pendingReviews.slice(0, reviewVisible);
   const visibleTopics = data.topics.slice(0, topicVisible);
@@ -451,7 +475,7 @@ export default function KnowledgePage() {
     }
   }
 
-  async function exportKnowledge(): Promise<void> {
+  async function exportKnowledge(mode: 'snapshot' | 'mirror' = 'snapshot'): Promise<void> {
     if (!window.pageDockDesktop) {
       setMessage({ text: 'Markdown 내보내기는 설치형 PageDock에서 사용할 수 있습니다.', error: true });
       return;
@@ -460,10 +484,12 @@ export default function KnowledgePage() {
     if (!destination) return;
     setExportBusy(true);
     try {
-      const result = await responseJson<{ directory: string; topicCount: number }>(await fetch('/api/knowledge/export', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ destination }),
+      const result = await responseJson<{ directory: string; topicCount: number; conflictCount?: number; manifest?: string }>(await fetch('/api/knowledge/export', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ destination, mode }),
       }));
-      setMessage({ text: `${result.topicCount}개 위키를 Markdown으로 내보냈습니다: ${result.directory}` });
+      const conflicts = result.conflictCount ? ` 외부 파일 ${result.conflictCount}개를 보존하고 별도 사본을 만들었습니다.` : '';
+      const manifest = result.manifest ? ` 목록 ${result.manifest}` : '';
+      setMessage({ text: `${result.topicCount}개 위키를 Markdown으로 내보냈습니다 (${result.directory}).${conflicts}${manifest}` });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : 'Markdown을 내보내지 못했습니다.', error: true });
     } finally {
@@ -620,7 +646,7 @@ export default function KnowledgePage() {
     const result = await responseJson<{ topic: KnowledgeTopic }>(await fetch('/api/knowledge/topics', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'edit', topicId: topic.id, update }),
+      body: JSON.stringify({ action: 'edit', topicId: topic.id, update: { ...update, expectedRevision: topic.revision } }),
     }));
     await refresh();
     setSelectedTopicId(result.topic.id);
@@ -745,8 +771,20 @@ export default function KnowledgePage() {
           {view === 'wiki' && <section>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-xl font-bold">정리된 노트와 원본 찾기</h2><p className="mt-1 text-xs text-on-surface-variant">확인한 주제와 아직 정리 전인 원본 메모를 함께 검색합니다.</p></div>
-              <button type="button" onClick={() => void exportKnowledge()} disabled={exportBusy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{exportBusy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}Markdown 내보내기</button>
+              <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void exportKnowledge()} disabled={exportBusy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{exportBusy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}Markdown 내보내기</button><button type="button" onClick={() => void exportKnowledge('mirror')} disabled={exportBusy} className="rounded-lg border border-outline-variant/25 px-3 py-2 text-[10px] font-bold disabled:opacity-40">Markdown 미러 갱신</button></div>
             </div>
+            <LocalSearch onOpen={async (hit, signal) => {
+              if (hit.kind === 'draft' || hit.kind === 'source') {
+                window.location.assign(hit.kind === 'draft' ? `/studio?draft=${encodeURIComponent(hit.id)}` : `/sources?source=${encodeURIComponent(hit.id)}`);
+                return;
+              }
+              await refresh(signal);
+              if (signal.aborted) return;
+              setSourceSearch('');
+              setSourceFilter('all');
+              setSelectedTopicId(hit.kind === 'topic' ? hit.id : null);
+              setSelectedSourceNoteId(hit.kind === 'note' ? hit.id : null);
+            }} />
             <div className="mb-4 flex flex-wrap gap-2 rounded-2xl border border-outline-variant/25 bg-white p-3">
               <label className="relative min-w-56 flex-1"><Search size={13} className="absolute left-3 top-2.5 text-outline" /><input value={sourceSearch} onChange={(event) => { setSourceSearch(event.target.value); setTopicVisible(50); }} placeholder="주제, 원본 메모, 인용, 출처에서 찾기" className="w-full rounded-lg bg-surface-container-low py-2 pl-8 pr-3 text-xs outline-none" /></label>
               <select value={sourceFilter} onChange={(event) => { setSourceFilter(event.target.value as KnowledgeRetrievalFilter); setTopicVisible(50); }} aria-label="검색 범위" className="rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-xs">
@@ -781,8 +819,9 @@ export default function KnowledgePage() {
                   {anchor ? <div className="mt-4 rounded-xl bg-surface-container-low p-3"><p className="text-[10px] font-semibold text-on-surface-variant">저장된 원문 위치 · p.{anchor.page} — 저장된 영역 좌표가 유효하면 Reader에서 잠시 강조합니다. 텍스트 선택 자체를 재생성하지는 않습니다.</p>{anchor.text && <blockquote className="mt-2 border-l-2 border-primary/40 pl-3 text-xs leading-5">{anchor.text}</blockquote>}<button type="button" onClick={() => void openSourceNote(note, anchor)} className="mt-3 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">원문 PDF p.{anchor.page} 열기</button></div> : <p className="mt-4 rounded-xl bg-surface-container-low p-3 text-xs text-on-surface-variant">이 메모에는 연결된 PDF 페이지가 없습니다. 메모와 출처 정보는 확인할 수 있지만 원문 PDF로 바로 이동할 수 없습니다.</p>}
                   <div className="mt-5"><h4 className="text-xs font-bold">이 메모를 근거로 한 정리</h4>{linkedTopics.length ? <div className="mt-2 flex flex-wrap gap-2">{linkedTopics.map((topic) => <button key={topic.id} onClick={() => { setSelectedTopicId(topic.id); setSelectedSourceNoteId(null); }} className="rounded-lg bg-primary-container px-3 py-2 text-[10px] font-bold text-primary">{topic.title} · Rev.{topic.revision}</button>)}</div> : <p className="mt-2 text-xs text-on-surface-variant">아직 이 원본을 포함한 정리된 주제가 없습니다.</p>}</div>
                   <details className="mt-5 rounded-xl bg-surface-container-low p-4"><summary className="cursor-pointer text-xs font-bold">저장된 원본 메모 전체 보기</summary><p className="mt-3 whitespace-pre-wrap text-xs leading-6">{note.rawText}</p></details>
+                  <KnowledgeLinks key={note.id} kind="note" id={note.id} />
                 </article>;
-              })() : selectedTopic ? <KnowledgeWikiPanel key={`${selectedTopic.id}-${selectedTopic.revision}`} topic={selectedTopic} notes={data.notes} openConflictCount={openConflicts.filter((item) => item.topicId === selectedTopic.id).length} trashItems={revisionTrash.filter((item) => item.topicId === selectedTopic.id)} dateLabel={dateLabel} onOpenConflicts={() => setView('conflicts')} onEdit={(update) => editTopic(selectedTopic, update)} onRestore={(revision) => restoreRevision(selectedTopic, revision)} onTrash={(revision) => trashRevision(selectedTopic, revision)} onRestoreTrash={restoreTrashRevision} onDeleteTrash={deleteTrashRevision} onRequestReview={() => requestTopicReview(selectedTopic)} onCompleteReview={() => completeTopicReview(selectedTopic)} onOpenSource={openSource} /> : <article className="flex min-h-80 items-center justify-center rounded-2xl border border-outline-variant/25 bg-white p-6 text-xs text-on-surface-variant"><BookOpenText className="mr-2" size={18} />정리된 노트나 원본 메모를 선택하세요.</article>}
+              })() : selectedTopic ? <KnowledgeWikiPanel key={`${selectedTopic.id}-${selectedTopic.revision}`} topic={selectedTopic} notes={data.notes} linkTitles={linkTitles} openConflictCount={openConflicts.filter((item) => item.topicId === selectedTopic.id).length} trashItems={revisionTrash.filter((item) => item.topicId === selectedTopic.id)} dateLabel={dateLabel} onOpenConflicts={() => setView('conflicts')} onEdit={(update) => editTopic(selectedTopic, update)} onRestore={(revision) => restoreRevision(selectedTopic, revision)} onTrash={(revision) => trashRevision(selectedTopic, revision)} onRestoreTrash={restoreTrashRevision} onDeleteTrash={deleteTrashRevision} onRequestReview={() => requestTopicReview(selectedTopic)} onCompleteReview={() => completeTopicReview(selectedTopic)} onOpenSource={openSource} /> : <article className="flex min-h-80 items-center justify-center rounded-2xl border border-outline-variant/25 bg-white p-6 text-xs text-on-surface-variant"><BookOpenText className="mr-2" size={18} />정리된 노트나 원본 메모를 선택하세요.</article>}
             </div>
           </section>}
         </div></section>

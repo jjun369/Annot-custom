@@ -24,7 +24,7 @@ vi.mock('@/lib/knowledge-store', () => ({
 }));
 
 import { POST } from '@/app/api/sources-studio/proposal/route';
-import { shouldCloseStudioEscape } from '@/lib/sources-studio-shared';
+import { applyStudioEditSelection, findStudioEditSelection, shouldCloseStudioEscape } from '@/lib/sources-studio-shared';
 
 describe('Sources/Studio IME-safe Escape', () => {
   test('does not treat composition Escape as a close command', () => {
@@ -137,5 +137,34 @@ describe('Sources/Studio proposal boundary', () => {
 
     expect(response.status).toBe(409);
     expect(mocks.runTurn).not.toHaveBeenCalled();
+  });
+
+  test('sends one exact fragment and validates its saved base before applying', async () => {
+    const draft = { id: 'draft-1', revision: 2, title: 'Draft', text: 'private prefix\r\nselect this\r\nprivate suffix ', references: [] };
+    mocks.snapshot = { drafts: [draft], sources: [], warnings: [] };
+    const prepared = await POST(request({ draftId: draft.id, expectedRevision: draft.revision, selection: 'select this', instruction: 'Polish.' }));
+    expect(prepared.status).toBe(200);
+    const proposal = await prepared.json();
+    expect(mocks.runTurn.mock.calls[0][0].prompt).toContain('select this');
+    expect(mocks.runTurn.mock.calls[0][0].prompt).not.toContain('private prefix');
+    expect(mocks.runTurn.mock.calls[0][0].prompt).not.toContain('private suffix');
+    const validate = { validateOnly: true, draftId: draft.id, expectedRevision: draft.revision,
+      expectedTitle: draft.title, expectedText: draft.text, expectedReferences: [],
+      selection: proposal.selection, replacement: proposal.content, baseHash: proposal.baseHash };
+    expect(await (await POST(request(validate))).json()).toMatchObject({
+      editedText: 'private prefix\r\nMock replacement body.\r\nprivate suffix ',
+    });
+    expect((await POST(request({ ...validate, baseHash: 'wrong' }))).status).toBe(409);
+    mocks.snapshot.drafts = [{ ...draft, text: 'select this and select this' }];
+    expect((await POST(request({ draftId: draft.id, expectedRevision: draft.revision, selection: 'select this', instruction: 'Polish.' }))).status).toBe(409);
+    expect(mocks.runTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('maps browser LF offsets to the original Markdown and rejects overlapping matches', () => {
+    const markdown = '   raw\r\n````\r\n**example**\r\n```` \r\n';
+    const selected = findStudioEditSelection(markdown, '````\n**example**');
+    expect(selected?.quote).toBe('````\r\n**example**');
+    expect(applyStudioEditSelection(markdown, selected!.quote, 'raw patch')).toBe('   raw\r\nraw patch\r\n```` \r\n');
+    expect(findStudioEditSelection('aaa', 'aa')).toBeNull();
   });
 });

@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     '*': [
       './dist/**',
       './dist-*',
+      './dist-*/**',
+      './src-tauri/**',
       './docs/**',
       './tests/**',
       './screenshots/**',

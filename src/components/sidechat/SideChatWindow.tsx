@@ -32,6 +32,7 @@ import {
 } from '@/lib/ai-providers/reasoning-policy';
 import { normalizeChatSourceContext } from '@/lib/ai-providers/source-context';
 import { shouldSubmitChatOnEnter } from '@/lib/chat-keyboard';
+import { buildKnowledgeReaderUrl } from '@/lib/knowledge-retrieval';
 import {
   resolveSideChatTarget,
   canUseSideChatSource,
@@ -210,7 +211,8 @@ function SideChatContent({ namespace }: { namespace: string }) {
         if (saved.promptMode === 'question' || saved.promptMode === 'source-question' || saved.promptMode === 'source-question-answer') setPromptMode(saved.promptMode);
         if (saved.webProvider && SIDE_CHAT_WEB_PROVIDERS.some((provider) => provider.id === saved.webProvider)) setActiveWebProvider(saved.webProvider);
       }
-      const handoffValue = new URLSearchParams(window.location.search).get('handoff');
+      const handoffValue = new URLSearchParams(window.location.hash.slice(1)).get('handoff')
+        ?? new URLSearchParams(window.location.search).get('handoff');
       if (handoffValue && !handoffRead.current) {
         handoffRead.current = true;
         const handoff = JSON.parse(handoffValue) as { sourceContext?: unknown; pdfPath?: unknown };
@@ -403,7 +405,8 @@ function SideChatContent({ namespace }: { namespace: string }) {
       setStatusMessage(result.delivered ? 'PageDock Reader에 원문 위치를 열었습니다.' : 'PageDock Reader 창을 찾지 못했습니다. 사이드채팅은 유지됩니다.');
       return;
     }
-    void window.open(`/?pdf=${encodeURIComponent(pdfPath)}&page=${source.page}`, '_blank');
+    const href = buildKnowledgeReaderUrl({ path: pdfPath, documentId: source.documentId, page: source.page, rects: source.rects });
+    if (href) window.open(href, '_blank', 'noopener,noreferrer');
   };
 
   const handleSend = async () => {

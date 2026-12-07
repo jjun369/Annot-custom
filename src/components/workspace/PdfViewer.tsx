@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useWorkspace } from '@/lib/workspace-store';
 import { ChatSourceContext, Highlight, HighlightRect, HighlightStudyKind, HighlightWorkKind, ReadingPosition, Session, StudyCardKind, VisualRegion, VisualRegionKind } from '@/types';
-import { getHighlightRects, mergeHighlights, normalizeHighlightRects } from '@/lib/highlight-utils';
+import { buildHighlightSignature, getHighlightRects, mergeHighlights, normalizeHighlightRects } from '@/lib/highlight-utils';
 import { applyStudyKind, getStudyKindLabel, inferStudyKind, isUnresolvedHighlight, legacyTypeForStudyKind } from '@/lib/highlight-study';
 import { applyWorkKind, getWorkKindLabel, getWorkNotePlaceholder, isWorkActionKind, isWorkDone } from '@/lib/highlight-work';
 import { normalizeVisualRegionRect } from '@/lib/visual-regions';
@@ -720,8 +720,12 @@ export function PdfViewer() {
   }, [activePdfPath, activeSessionFolder, chatRevision]);
 
   useEffect(() => {
-    if (!pendingPdfSourceNavigation || pendingPdfSourceNavigation.pdfPath !== activePdfPath) return;
+    if (!numPages || !pendingPdfSourceNavigation || pendingPdfSourceNavigation.pdfPath !== activePdfPath) return;
     const request = pendingPdfSourceNavigation;
+    if (request.page > numPages) {
+      consumePdfSourceNavigation(request.id);
+      return;
+    }
     setVisiblePages((current) => new Set([...current, request.page]));
     rememberPage(request.page);
     const scrollToSource = () => {
@@ -736,7 +740,7 @@ export function PdfViewer() {
     return () => {
       window.cancelAnimationFrame(animationFrame);
     };
-  }, [activePdfPath, consumePdfSourceNavigation, pendingPdfSourceNavigation, rememberPage]);
+  }, [activePdfPath, consumePdfSourceNavigation, numPages, pendingPdfSourceNavigation, rememberPage]);
 
   useEffect(() => {
     if (focusRects.length === 0) return;
@@ -1099,7 +1103,7 @@ export function PdfViewer() {
     snapshot: PdfSelectionSnapshot,
     studyKind: HighlightStudyKind,
     workKind?: HighlightWorkKind,
-    options?: { openNote?: boolean },
+    options?: { openNote?: boolean; sidecarOnly?: boolean },
   ) => {
     if (!activePdfPath || annotationSyncing) return;
     const now = new Date().toISOString();
@@ -1139,7 +1143,7 @@ export function PdfViewer() {
       const res = await fetch('/api/workspace/annotations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pdfPath: activePdfPath, highlights: [nextHighlight] }),
+        body: JSON.stringify({ pdfPath: activePdfPath, highlights: [nextHighlight], sidecarOnly: options?.sidecarOnly }),
       });
       const data = await res.json();
       if (!res.ok || data?.error) {
@@ -1161,6 +1165,9 @@ export function PdfViewer() {
           ? { actionLabel: '다시 볼 것 보기', learningFilter: 'needs-understanding' }
           : undefined,
       );
+      const saved = Array.isArray(data.highlights) ? data.highlights as Highlight[] : [];
+      return saved.find((item) => item.id === nextHighlight.id)
+        ?? saved.find((item) => buildHighlightSignature(item) === buildHighlightSignature(nextHighlight));
     } catch (error) {
       console.warn('Failed to save PDF highlight.', error);
       setStoredHighlights(activePdfPath, mergeHighlights([...getStoredHighlights(activePdfPath), nextHighlight]));
@@ -1651,8 +1658,8 @@ export function PdfViewer() {
       setSelectionNotice('선택 원문을 사이드채팅 초안으로 전달했습니다. 직접 전송해 주세요.');
       return;
     }
-    const handoff = encodeURIComponent(JSON.stringify({ sourceContext }));
-    void window.open(`/side-chat?handoff=${handoff}`, '_blank', 'popup,width=1260,height=860');
+    const handoff = new URLSearchParams({ handoff: JSON.stringify({ sourceContext, pdfPath: activePdfPath }) });
+    void window.open(`/side-chat#${handoff}`, '_blank', 'popup,width=1260,height=860');
   };
 
   const handleAskFromHighlight = () => {
@@ -1679,6 +1686,13 @@ export function PdfViewer() {
     });
     setNoteDialogOpen(false);
   };
+
+  function openLibraryEvidence(highlight: Highlight) {
+    const documentId = highlight.documentId || activePdf?.documentId;
+    if (!documentId) return;
+    const params = new URLSearchParams({ document: documentId, highlight: highlight.annotationId || highlight.id });
+    window.location.assign(`/library-evidence?${params}`);
+  }
 
   const handlePromoteHighlightToKnowledge = () => {
     if (!selectedHighlight) return;
@@ -2485,6 +2499,14 @@ export function PdfViewer() {
             setSelectionSnapshot(null);
           }}
           onStudyCard={handleSelectionStudyCard}
+          onLibraryEvidence={activePdf?.documentId && !annotationSyncing ? () => {
+            const saved = highlightsByPage[selectionSnapshot.page]?.find((item) => item.text === selectionSnapshot.text
+              && JSON.stringify(getHighlightRects(item)) === JSON.stringify(selectionSnapshot.rects));
+            if (saved) { openLibraryEvidence(saved); return; }
+            void createStudyHighlight(selectionSnapshot, 'important', undefined, { sidecarOnly: true }).then((item) => {
+              if (item) openLibraryEvidence(item);
+            });
+          } : undefined}
           onClozeCard={handleSelectionClozeCard}
           onImportant={() => void createStudyHighlight(selectionSnapshot, 'important')}
           onUnclear={() => void createStudyHighlight(selectionSnapshot, 'unclear')}
@@ -2629,6 +2651,8 @@ export function PdfViewer() {
                   <MessageSquare size={12} aria-hidden="true" />
                   AI에게 묻기
                 </button>
+                {(selectedHighlight.documentId || activePdf?.documentId) && <button type="button" onClick={() => openLibraryEvidence(selectedHighlight)}
+                  className="mt-2 ml-2 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/30 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-surface-container-high">근거 대화에 담기</button>}
                 <button
                   type="button"
                   onClick={handlePromoteHighlightToKnowledge}

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { LOCAL_SEARCH_KINDS, type EvidenceReference } from '@/lib/local-search-types';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -26,6 +27,7 @@ export interface StudioReference {
   includeInRequest: boolean;
   /** Optional immutable citation snapshot for records not registered in Sources. */
   evidenceSnapshot?: { provenanceLabel: string; anchor?: import('@/types').ChatSourceContext };
+  libraryEvidenceRef?: EvidenceReference;
 }
 
 export interface StudioDraft {
@@ -118,6 +120,14 @@ function normalizeReference(value: unknown): StudioReference | null {
     || value.sourceUpdatedAt.length > 80 || value.excerpt.length > MAX_REFERENCE_EXCERPT
     || typeof value.includeInRequest !== 'boolean' || value.sourceId !== value.sourceId.trim()
     || value.title !== value.title.trim() || value.originLabel !== value.originLabel.trim()) return null;
+  let libraryEvidenceRef: EvidenceReference | undefined;
+  if (value.libraryEvidenceRef !== undefined) {
+    const ref = value.libraryEvidenceRef;
+    if (!isRecord(ref) || typeof ref.kind !== 'string' || !Object.hasOwn(LOCAL_SEARCH_KINDS, ref.kind)
+      || typeof ref.id !== 'string' || !ref.id || ref.id.length > 512
+      || typeof ref.revision !== 'string' || !/^[a-f0-9]{64}$/.test(ref.revision)) return null;
+    libraryEvidenceRef = { kind: ref.kind as EvidenceReference['kind'], id: ref.id, revision: ref.revision };
+  }
   return {
     ...value,
     sourceId: value.sourceId,
@@ -127,6 +137,7 @@ function normalizeReference(value: unknown): StudioReference | null {
     sourceUpdatedAt: value.sourceUpdatedAt,
     excerpt: value.excerpt,
     includeInRequest: value.includeInRequest,
+    ...(libraryEvidenceRef ? { libraryEvidenceRef } : {}),
     ...(isRecord(value.evidenceSnapshot) && typeof value.evidenceSnapshot.provenanceLabel === 'string'
       ? { evidenceSnapshot: { provenanceLabel: value.evidenceSnapshot.provenanceLabel.slice(0, 180),
         ...(value.evidenceSnapshot.anchor !== undefined && normalizeChatSourceContext(value.evidenceSnapshot.anchor)
@@ -330,6 +341,16 @@ function researchKind(document: ResearchDocument): StudioSourceKind {
   if (document.kind === 'patent') return 'patent';
   if (document.kind === 'paper' || document.kind === 'conference') return 'paper';
   return 'official_article';
+}
+
+/** Read committed search inputs without running the workspace's pending-capture recovery. */
+export async function readStudioSearchInputs() {
+  await writeQueue;
+  const store = await readStore();
+  return {
+    drafts: store.drafts,
+    sources: new Map(store.sources.filter((source) => !source.pendingCapture).map((source) => [source.id, source])),
+  };
 }
 
 export async function getStudioSnapshot(): Promise<{ drafts: StudioDraft[]; sources: StudioSource[]; warnings: string[] }> {

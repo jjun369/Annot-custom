@@ -15,6 +15,7 @@ import { readStoredAIProvider, writeStoredAIProvider } from '@/lib/provider-pref
 import { AIProvider } from '@/types';
 import { useFeedback } from '@/components/common/FeedbackProvider';
 import { CodexSetupCard } from '@/components/common/CodexSetupCard';
+import { DesktopUpdateCard } from '@/components/common/DesktopUpdateCard';
 import { PdfEngineSetupCard } from '@/components/common/PdfEngineSetupCard';
 import { ResearchSourcesCard } from '@/components/common/ResearchSourcesCard';
 import { MobileKnowledgeShelf, type MobileKnowledgeShelfItem } from '@/components/settings/MobileKnowledgeShelf';
@@ -1061,6 +1062,7 @@ export default function SettingsPage() {
             <PdfEngineSetupCard />
             <div className="border-t border-outline-variant/20 pt-4 text-xs leading-5 text-on-surface-variant">
               <p><span className="font-semibold text-on-surface">PageDock {APP_VERSION}</span> · Windows 10/11 x64 데스크톱</p>
+              <DesktopUpdateCard />
               <p className="mt-1">Annot 프로젝트를 기반으로 수정했으며 Apache License 2.0을 따릅니다.</p>
             </div>
           </div>

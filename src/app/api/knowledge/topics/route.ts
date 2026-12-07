@@ -14,7 +14,7 @@ export async function PATCH(request: NextRequest) {
       topicId?: string;
       revision?: number;
       reason?: 'manual' | 'source_changed';
-      update?: { title?: string; summary?: string; bodyMarkdown?: string; changeNote?: string };
+      update?: { title?: string; summary?: string; bodyMarkdown?: string; changeNote?: string; expectedRevision?: number };
     };
     if (!body.topicId) return NextResponse.json({ error: 'topicId가 필요합니다.' }, { status: 400 });
     if (body.action === 'request-review') {
@@ -33,6 +33,7 @@ export async function PATCH(request: NextRequest) {
           summary: body.update.summary ?? '',
           bodyMarkdown: body.update.bodyMarkdown,
           changeNote: body.update.changeNote,
+          expectedRevision: body.update.expectedRevision,
         }),
       });
     }

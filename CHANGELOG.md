@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — 2026-12-06
+
+- Compare PDF and Excel evidence by topic in Library Evidence, open original pages or cells, and save selected rows as a source-linked Studio draft.
+- Compare stored Studio citations with current originals and replace individual references with locally verified excerpts.
+- The Windows installer now uses Tauri and WebView2 with bundled Node.js and PDF text indexing. Existing Electron libraries can be restored from a full ZIP or selected explicitly.
+- Side chat keeps exact PDF source links and opens web AI providers in the default browser for manual handoff.
+- Settings checks GitHub for a new Windows installer. This release uses a manual install when migrating from Electron.
+
 ## 0.9.5 — 2026-10-09 (local verification build; not publicly released)
 
 - First-run onboarding now offers direct entry to the Library without PDF-engine installation or AI setup; those optional setup steps remain accessible from the welcome screen.
@@ -13,6 +21,14 @@
 - Package the latest Reader annotation fallback, Studio-draft retrieval, and study-workflow UI clarity changes in a freshly built Windows x64 NSIS installer. This local verification build is not a public release.
 
 ## Unreleased
+
+- Reader에서 선택 문장을 표시로 저장하거나 기존 하이라이트를 근거 대화에 바로 담을 수 있습니다. 근거 답변을 Studio 초안으로 저장하면 전송 내용과 대조를 마친 인용을 참고 자료로 함께 보관합니다.
+- 라이브러리와 Knowledge에서 같은 통합 검색을 사용합니다. 범위가 지정된 독립 근거 대화에서 전송할 출처와 인용문을 미리 보고, Codex 답변의 인용은 실제 전송 근거와 대조합니다.
+- Studio의 선택 구간 수정 제안, Knowledge의 원본 메모·주제 링크와 백링크, 충돌 사본을 보존하는 Markdown 미러를 추가했습니다.
+- 등록한 `.xlsx`의 헤더·행·수식·캐시 값으로 검색하고, Excel 화면에서 시트와 행 근거를 확인할 수 있습니다.
+
+- Knowledge의 정리된 노트 화면에 통합 로컬 검색을 추가했습니다. 원본 메모, 현재 위키, Sources 편집본과 저장된 Studio 초안을 검색하고, 열기 전에 저장된 자료를 다시 확인합니다.
+- 통합 검색에서 Reader 하이라이트·영역 메모·저장 대화, Research 문서·프로젝트·완료 분석과 이미 색인된 PDF 본문도 찾을 수 있습니다. 결과를 열 때 저장된 문서 식별자와 원본 해시, 지원되는 페이지 범위를 다시 확인합니다.
 
 - Added Korean project handoff and PC-reset recovery guides with source setup, current design/work references, and separate private Library backup/restore instructions. App version, storage formats and release behavior are unchanged.
 - Simplified Knowledge provenance wording and expanded manual origin choices: direct notes default to `일반 메모`, with options for ideas, firsthand observations/experiments, material read, information heard from others, and practical experience/knowhow. AI answers keep their reserved origin label. Existing provenance IDs and format-2 note/backup data remain compatible; no migration is performed.

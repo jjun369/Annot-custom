@@ -274,6 +274,8 @@ export async function getResearchDb(): Promise<DatabaseSync> {
   const cached = connectionCache.get(filePath);
   if (cached) return cached;
   await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const openedWhileCreatingDirectory = connectionCache.get(filePath);
+  if (openedWhileCreatingDirectory) return openedWhileCreatingDirectory;
   const db = new DatabaseSync(filePath);
   createSchema(db);
   seedProfiles(db);
@@ -376,11 +378,12 @@ async function createDocumentForFile(relativePath: string, sha256: string, fileS
   const timestamp = now();
   const id = metadata.documentId || randomUUID();
   const title = path.posix.basename(normalizedPath).replace(/\.pdf$/i, '');
-  db.prepare(`
+  const result = db.prepare(`
     INSERT INTO documents (
       id, sha256, current_path, file_name, display_title, kind, abstract_text,
       tags_json, file_size, file_mtime_ms, missing, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, 'paper', ?, ?, ?, ?, 0, ?, ?)
+    ON CONFLICT(current_path) DO NOTHING
   `).run(
     id,
     sha256,
@@ -394,6 +397,7 @@ async function createDocumentForFile(relativePath: string, sha256: string, fileS
     timestamp,
     timestamp,
   );
+  if (!result.changes) return ensureDocumentForPath(normalizedPath);
   db.prepare('INSERT OR IGNORE INTO document_aliases(document_id, path, created_at) VALUES (?, ?, ?)')
     .run(id, normalizedPath, timestamp);
   if (metadata.documentId !== id) await updatePaperMetadata(normalizedPath, { documentId: id });
@@ -809,6 +813,36 @@ export async function getDocumentChunks(documentId: string): Promise<Array<{ id:
     }));
 }
 
+/** Reuses the canonical chunk table after Research FTS selects candidate documents. */
+export async function findResearchSearchChunk(documentId: string, query: string, chunkId?: string) {
+  const db = await getResearchDb();
+  const row = chunkId
+    ? db.prepare('SELECT id, page, text FROM document_chunks WHERE document_id = ? AND id = ? AND page >= 1').get(documentId, chunkId)
+    : db.prepare(`SELECT id, page, text FROM document_chunks WHERE document_id = ? AND page >= 1
+        AND instr(lower(text), ?) > 0 ORDER BY ordinal LIMIT 1`).get(documentId, query.toLowerCase());
+  return row ? { id: String(row.id), page: Number(row.page), text: String(row.text) } : null;
+}
+
+export async function verifyResearchPdfIdentity(document: ResearchDocument, page?: number): Promise<boolean> {
+  if (!document.currentPath || document.missing || !document.sha256) return false;
+  try {
+    const file = resolveFolderPath(document.currentPath);
+    const before = await fs.stat(file);
+    if (!before.isFile()) return false;
+    const bytes = page === undefined ? undefined : await fs.readFile(file);
+    const digest = bytes ? createHash('sha256').update(bytes).digest('hex') : await sha256File(file);
+    const after = await fs.stat(file);
+    if (before.mtimeMs !== after.mtimeMs || before.size !== after.size || digest !== document.sha256) return false;
+    if (page === undefined || !bytes) return true;
+    if (!Number.isSafeInteger(page) || page < 1) return false;
+    const { PDFDocument } = await import('pdf-lib');
+    const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    return page <= pdf.getPageCount();
+  } catch {
+    return false;
+  }
+}
+
 async function rebuildDocumentFts(documentId: string): Promise<void> {
   const db = await getResearchDb();
   const document = await getDocumentById(documentId);
@@ -837,10 +871,11 @@ function ftsQuery(value: string): string {
   return value.trim().split(/\s+/).filter(Boolean).map((term) => `"${term.replace(/"/g, '""')}"*`).join(' OR ');
 }
 
-export async function searchDocuments(query: string, projectId?: string): Promise<ResearchSearchResult[]> {
+export async function searchDocuments(query: string, projectId?: string, documentIds?: string[]): Promise<ResearchSearchResult[]> {
   const db = await getResearchDb();
   const normalized = ftsQuery(query);
   if (!normalized) return [];
+  const scope = documentIds === undefined ? null : JSON.stringify(documentIds);
   const rows = projectId
     ? db.prepare(`
         SELECT d.*, bm25(document_fts) AS rank,
@@ -848,15 +883,15 @@ export async function searchDocuments(query: string, projectId?: string): Promis
         FROM document_fts
         JOIN documents d ON d.id = document_fts.document_id
         JOIN project_documents pd ON pd.document_id = d.id
-        WHERE document_fts MATCH ? AND pd.project_id = ?
+        WHERE document_fts MATCH ? AND pd.project_id = ? AND (? IS NULL OR d.id IN (SELECT value FROM json_each(?)))
         ORDER BY rank LIMIT 100
-      `).all(normalized, projectId)
+      `).all(normalized, projectId, scope, scope)
     : db.prepare(`
         SELECT d.*, bm25(document_fts) AS rank,
           snippet(document_fts, 2, '<mark>', '</mark>', ' … ', 24) AS snippet
         FROM document_fts JOIN documents d ON d.id = document_fts.document_id
-        WHERE document_fts MATCH ? ORDER BY rank LIMIT 100
-      `).all(normalized);
+        WHERE document_fts MATCH ? AND (? IS NULL OR d.id IN (SELECT value FROM json_each(?))) ORDER BY rank LIMIT 100
+      `).all(normalized, scope, scope);
   const projectLookup = db.prepare('SELECT project_id FROM project_documents WHERE document_id = ?');
   return (rows as SqlRow[]).map((row) => ({
     document: documentFromRow(row),

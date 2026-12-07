@@ -504,7 +504,7 @@ describe('portable backup v2', () => {
     expect(zip.file('library/.annot/knowledge-revision-trash.json')).not.toBeNull();
   });
 
-  test('restores a small backup without Python after creating a safety snapshot', async () => {
+  test('streams v1 and v2 backup restores without Python after creating a safety snapshot', async () => {
     const { createPortableBackup, importPortableBackupFile } = await import('@/lib/library-backup');
     const cardPath = 'papers/restore-study-card.pdf';
     await writeFile(path.join(root, ...cardPath.split('/')), Buffer.from('%PDF-1.4\nrestore study card fixture\n%%EOF'));
@@ -522,8 +522,13 @@ describe('portable backup v2', () => {
     const uploadDirectory = await mkdtemp(path.join(tmpdir(), 'pagedock-backup-upload-test-'));
     const archivePath = path.join(uploadDirectory, 'backup.zip');
     await writeFile(archivePath, await createPortableBackup(false));
-    const result = await importPortableBackupFile(archivePath, { forceInProcessFallback: true });
+    const result = await importPortableBackupFile(archivePath);
     expect(result.imported).toBeGreaterThan(0);
+    const legacy = await JSZip.loadAsync(await createPortableBackup(false));
+    const manifest = JSON.parse(await legacy.file('manifest.json')!.async('string'));
+    legacy.file('manifest.json', JSON.stringify({ ...manifest, version: 1 }));
+    await writeFile(archivePath, await legacy.generateAsync({ type: 'nodebuffer' }));
+    expect((await importPortableBackupFile(archivePath)).imported).toBeGreaterThan(0);
     const safetySnapshots = await readdir(path.join(root, '.annot', 'backups'));
     expect(safetySnapshots.some((name) => name.endsWith('.zip'))).toBe(true);
     expect((await listSidecarStudyCards(cardPath)).map((card) => card.id)).toContain('restore-card-1');

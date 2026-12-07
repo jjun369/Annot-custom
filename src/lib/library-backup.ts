@@ -2,9 +2,12 @@ import { createHash, randomUUID } from 'crypto';
 import { createReadStream, createWriteStream, promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawn } from 'child_process';
+import { once } from 'node:events';
+import { Transform } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { pipeline } from 'stream/promises';
 import JSZip from 'jszip';
+import { openPromise, type Entry } from 'yauzl';
 
 import { getWorkspaceRoot } from '@/lib/annot-sessions';
 import { restoreSessions } from '@/lib/annot-sessions';
@@ -12,8 +15,6 @@ import { replacePaperMetadata } from '@/lib/paper-metadata';
 import { replaceSidecarHighlights } from '@/lib/highlight-sidecar';
 import { Highlight, PaperMetadata, Session } from '@/types';
 import { APP_VERSION } from '@/lib/app-info';
-import { getCommonPythonCandidateBases } from '@/lib/platform-paths';
-import { buildExecutableCandidates, resolveExecutable } from '@/lib/command-runtime';
 import { exportResearchData, importResearchData } from '@/lib/research-db';
 import { AUTOMATIC_BACKUP_RETENTION } from '@/lib/automatic-backup';
 import {
@@ -287,79 +288,54 @@ function safeArchivePath(value: string): string {
   return normalized;
 }
 
-const PYTHON_ZIP_EXTRACT_SCRIPT = String.raw`
-import hashlib
-import json
-import os
-import sys
-import zipfile
+const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 
-archive_path, destination = sys.argv[1], sys.argv[2]
-os.makedirs(destination, exist_ok=True)
-base = os.path.abspath(destination)
+async function extractBackupArchive(archivePath: string, destination: string): Promise<BackupManifest> {
+  const zip = await openPromise(archivePath, { autoClose: false, lazyEntries: true, strictFileNames: true, validateEntrySizes: true });
+  try {
+    const entries = new Map<string, Entry>();
+    for await (const entry of zip.eachEntry()) {
+      if (entry.fileName.endsWith('/')) continue;
+      if (entries.has(entry.fileName)) throw new Error('백업에 중복 항목이 포함되어 있습니다.');
+      entries.set(entry.fileName, entry);
+    }
+    const manifestEntry = entries.get('manifest.json');
+    if (!manifestEntry || manifestEntry.uncompressedSize > MAX_MANIFEST_BYTES) {
+      throw new Error('PageDock 백업 설명 파일을 확인할 수 없습니다.');
+    }
+    const manifest = JSON.parse(await text(await zip.openReadStreamPromise(manifestEntry))) as BackupManifest;
+    if (!manifest || manifest.format !== 'annot-portable-backup' || ![1, BACKUP_VERSION].includes(manifest.version)
+      || !Array.isArray(manifest.files)) throw new Error('지원하지 않는 PageDock 백업 형식입니다.');
 
-with zipfile.ZipFile(archive_path, "r") as archive:
-    manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
-    with open(os.path.join(destination, "manifest.json"), "w", encoding="utf-8") as manifest_file:
-        json.dump(manifest, manifest_file, ensure_ascii=False)
-
-    for record in manifest.get("files", []):
-        relative = str(record.get("path", "")).replace("\\", "/").lstrip("/")
-        if not relative or relative.startswith("../") or "/../" in relative:
-            raise ValueError("unsafe archive path")
-        target = os.path.abspath(os.path.join(destination, "library", *relative.split("/")))
-        if os.path.commonpath([base, target]) != base:
-            raise ValueError("unsafe archive path")
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        digest = hashlib.sha256()
-        size = 0
-        entry_name = "library/" + relative
-        try:
-            source = archive.open(entry_name, "r")
-        except KeyError as error:
-            raise ValueError("missing archive entry: " + relative) from error
-        with source, open(target, "wb") as output:
-            while True:
-                chunk = source.read(1024 * 1024)
-                if not chunk:
-                    break
-                output.write(chunk)
-                digest.update(chunk)
-                size += len(chunk)
-        if int(record.get("size", -1)) != size or str(record.get("sha256", "")) != digest.hexdigest():
-            raise ValueError("backup file verification failed: " + relative)
-`;
-
-function runProcess(command: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    let stderr = '';
-    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(stderr.trim() || `백업 압축을 풀지 못했습니다. (${code})`));
-    });
-  });
-}
-
-async function extractBackupArchive(archivePath: string, destination: string): Promise<void> {
-  const configured = process.env.PAGEDOCK_PYTHON_BIN || process.env.ANNOT_PYTHON_BIN || process.env.PYTHON_BIN;
-  const candidates = [
-    ...buildExecutableCandidates([configured], process.platform === 'win32' ? 'python' : 'python3', getCommonPythonCandidateBases()),
-    ...buildExecutableCandidates([], 'python', []),
-    ...(process.platform === 'win32' ? buildExecutableCandidates([], 'py', []) : []),
-  ];
-  const executable = await resolveExecutable([...new Set(candidates)]);
-  if (!executable) {
-    const error = new Error('백업을 처리할 Python 실행 파일을 찾지 못했습니다.');
-    error.name = 'BackupPythonUnavailableError';
-    throw error;
+    for (const record of manifest.files) {
+      if (!record || typeof record.path !== 'string' || !Number.isSafeInteger(record.size) || record.size < 0
+        || typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(record.sha256)) {
+        throw new Error('백업 파일 목록에 올바르지 않은 항목이 있습니다.');
+      }
+      const relative = safeArchivePath(record.path);
+      if (relative !== record.path || relative.split('/').some((part) =>
+        !part || part === '.' || part === '..' || /[:<>"|?*\u0000-\u001f]|[. ]$|^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part))) {
+        throw new Error('안전하지 않은 백업 경로입니다.');
+      }
+      const entry = entries.get(`library/${relative}`);
+      if (!entry || entry.uncompressedSize !== record.size) throw new Error(`백업 파일 크기 검증에 실패했습니다: ${relative}`);
+      const target = path.join(destination, 'library', ...relative.split('/'));
+      const digest = createHash('sha256');
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await pipeline(await zip.openReadStreamPromise(entry), new Transform({
+        transform(chunk, _encoding, callback) {
+          digest.update(chunk);
+          callback(null, chunk);
+        },
+      }), createWriteStream(target, { flags: 'wx' }));
+      if (digest.digest('hex') !== record.sha256.toLowerCase()) throw new Error(`백업 파일 검증에 실패했습니다: ${relative}`);
+    }
+    return manifest;
+  } finally {
+    const closed = once(zip, 'close');
+    zip.close();
+    await closed;
   }
-  const args = /(^|[\\/])py(\.exe)?$/i.test(executable)
-    ? ['-3', '-c', PYTHON_ZIP_EXTRACT_SCRIPT, archivePath, destination]
-    : ['-c', PYTHON_ZIP_EXTRACT_SCRIPT, archivePath, destination];
-  await runProcess(executable, args);
 }
 
 interface DeferredSidecar {
@@ -516,7 +492,6 @@ async function importExtractedBackup(extractionRoot: string, manifest: BackupMan
 
 export async function importPortableBackupFile(
   archivePath: string,
-  options: { forceInProcessFallback?: boolean } = {},
 ): Promise<{
   imported: number;
   renamed: number;
@@ -526,22 +501,7 @@ export async function importPortableBackupFile(
   await createAutomaticBackup();
   const extractionRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pagedock-backup-'));
   try {
-    if (options.forceInProcessFallback) {
-      const fallback = await importPortableBackup(await fs.readFile(archivePath));
-      return { ...fallback, skippedPaths: [] };
-    }
-    try {
-      await extractBackupArchive(archivePath, extractionRoot);
-    } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'BackupPythonUnavailableError') throw error;
-      const stats = await fs.stat(archivePath);
-      if (stats.size > 512 * 1024 * 1024) {
-        throw new Error('512MB가 넘는 백업은 PDF 도구를 준비한 뒤 가져와 주세요. 작은 백업은 Python 없이도 복원할 수 있습니다.');
-      }
-      const fallback = await importPortableBackup(await fs.readFile(archivePath));
-      return { ...fallback, skippedPaths: [] };
-    }
-    const manifest = JSON.parse(await fs.readFile(path.join(extractionRoot, 'manifest.json'), 'utf8')) as BackupManifest;
+    const manifest = await extractBackupArchive(archivePath, extractionRoot);
     return await importExtractedBackup(path.join(extractionRoot, 'library'), manifest);
   } finally {
     await fs.rm(extractionRoot, { recursive: true, force: true });

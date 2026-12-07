@@ -888,14 +888,17 @@ export async function restoreKnowledgeTopicRevision(topicId: string, revision: n
 
 export async function editKnowledgeTopic(
   topicId: string,
-  update: { title: string; summary: string; bodyMarkdown: string; changeNote?: string },
+  update: { title: string; summary: string; bodyMarkdown: string; changeNote?: string; expectedRevision?: number },
 ): Promise<KnowledgeTopic> {
   const title = update.title.trim();
-  const bodyMarkdown = update.bodyMarkdown.trim();
-  if (!title || !bodyMarkdown) throw new Error('위키 제목과 본문은 비워 둘 수 없습니다.');
+  const bodyMarkdown = update.bodyMarkdown;
+  if (!title || !bodyMarkdown.trim()) throw new Error('위키 제목과 본문은 비워 둘 수 없습니다.');
   return await mutateStore((store) => {
     const topic = store.topics.find((item) => item.id === topicId);
     if (!topic) throw new Error('위키 문서를 찾을 수 없습니다.');
+    if (update.expectedRevision !== undefined && update.expectedRevision !== topic.revision) {
+      throw new Error('다른 곳에서 위키를 수정했습니다. 새 revision을 확인한 뒤 다시 편집해 주세요.');
+    }
     const summary = update.summary.trim();
     if (topic.title === title && topic.summary === summary && topic.bodyMarkdown === bodyMarkdown) {
       throw new Error('변경된 내용이 없습니다.');

@@ -10,6 +10,8 @@ export default defineConfig([
     'out/**',
     'dist/**',
     'dist-*/**',
+    'src-tauri/target/**',
+    'src-tauri/gen/**',
     'tmp/**',
     'next-env.d.ts',
     'public/pdf.worker.min.mjs',

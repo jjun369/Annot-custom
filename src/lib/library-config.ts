@@ -25,10 +25,13 @@ function readConfigFile(filePath: string): string | null {
 }
 
 export function readConfiguredWorkspaceRoot(): string | null {
-  return readConfigFile(CONFIG_FILE) || readConfigFile(LEGACY_CONFIG_FILE);
+  return readConfigFile(CONFIG_FILE) || (process.env.PAGEDOCK_TAURI_ORIGIN ? null : readConfigFile(LEGACY_CONFIG_FILE));
 }
 
 export function getDefaultWorkspaceRoot(): string {
+  if (process.env.PAGEDOCK_TAURI_ORIGIN) {
+    return path.join(process.env.PAGEDOCK_DOCUMENTS_DIR || path.join(os.homedir(), 'Documents'), 'PageDock Tauri Preview');
+  }
   const legacyRoot = path.join(os.homedir(), 'Annot');
   try {
     if (existsSync(legacyRoot) && readdirSync(legacyRoot).length > 0) return legacyRoot;

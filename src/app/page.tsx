@@ -465,8 +465,21 @@ export default function AppPage() {
             if (readerTarget) {
               const opened = openPdfInContext({ ...current, treeRoot: nextTree, treeLoading: false }, readerTarget);
               if (sourceNavigation && readerTarget.documentId === sourceNavigation.documentId) {
+                const readerSession = params.get('readerSession');
+                const readerMessage = params.get('readerMessage');
+                const readerFolder = params.get('readerSessionFolder');
+                const conversation = readerSession && readerSession.length <= 200 && readerMessage && readerMessage.length <= 200
+                  && readerFolder !== null && readerFolder.length <= 1024;
                 return {
                   ...opened,
+                  ...(conversation ? {
+                    activeSessionId: readerSession,
+                    activeSessionFolder: readerFolder || '.',
+                    activeSessionKind: 'pdf' as const,
+                    activeSessionPdfPath: readerTarget.path,
+                    focusChatMessageId: readerMessage,
+                    chatOpen: true,
+                  } : {}),
                   activePdfPage: sourceNavigation.page,
                   pendingPdfSourceNavigation: {
                     id: crypto.randomUUID(),

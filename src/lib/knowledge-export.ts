@@ -1,7 +1,8 @@
 import { promises as fs } from 'fs';
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
+import { getWorkspaceRoot } from '@/lib/annot-sessions';
 import { getKnowledgeSnapshot } from '@/lib/knowledge-store';
 import { KNOWLEDGE_EXPORT_MARKER } from '@/lib/knowledge-folder';
 import { readKnowledgeImportSettings } from '@/lib/knowledge-import-settings';
@@ -10,6 +11,11 @@ export interface KnowledgeExportResult {
   directory: string;
   topicCount: number;
   files: string[];
+}
+
+export interface KnowledgeMirrorResult extends KnowledgeExportResult {
+  manifest: string;
+  conflictCount: number;
 }
 
 function pad(value: number): string {
@@ -61,7 +67,7 @@ function topicMarkdown(topic: {
     '',
     topic.summary.trim() ? `> ${topic.summary.trim().replace(/\r?\n/g, '\n> ')}` : '',
     '',
-    topic.bodyMarkdown.trim(),
+    topic.bodyMarkdown,
     '',
   ].join('\n');
 }
@@ -128,4 +134,101 @@ export async function exportKnowledgeMarkdown(destination: string): Promise<Know
     throw error;
   }
   return { directory: outputDirectory, topicCount: topics.length, files: ['INDEX.md', ...entries.map((entry) => entry.fileName)] };
+}
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function errorCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+function isInside(base: string, target: string): boolean {
+  const relative = path.relative(base, target);
+  return !relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+}
+
+async function hasSameBytes(filePath: string, content: string): Promise<boolean> {
+  const entry = await fs.lstat(filePath);
+  if (!entry.isFile() || entry.size !== Buffer.byteLength(content)) return false;
+  const file = await fs.open(filePath, 'r');
+  try {
+    const opened = await file.stat();
+    if (!opened.isFile() || opened.ino !== entry.ino || opened.dev !== entry.dev || opened.size !== entry.size) return false;
+    const buffer = Buffer.alloc(entry.size);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    return bytesRead === buffer.length && buffer.equals(Buffer.from(content));
+  } finally {
+    await file.close();
+  }
+}
+
+async function publishMirrorFile(directory: string, fileName: string, content: string): Promise<boolean> {
+  const target = path.join(directory, fileName);
+  const temporary = path.join(directory, `.pagedock-${randomUUID()}.tmp`);
+  const file = await fs.open(temporary, 'wx');
+  try {
+    try {
+      await file.writeFile(content, 'utf8');
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    try {
+      await fs.link(temporary, target);
+      return true;
+    } catch (error) {
+      if (errorCode(error) !== 'EEXIST') throw error;
+      return hasSameBytes(target, content).catch((readError) => {
+        if (errorCode(readError) === 'ENOENT') return false;
+        throw readError;
+      });
+    }
+  } finally {
+    await fs.unlink(temporary).catch(() => undefined);
+  }
+}
+
+async function publishMirrorCopy(directory: string, name: string, extension: string, content: string) {
+  const preferred = `${name}.${extension}`;
+  if (await publishMirrorFile(directory, preferred, content)) return { fileName: preferred, conflict: false };
+  const suffix = sha256(content).slice(0, 16);
+  const conflict = `${name}-conflict-${suffix}.${extension}`;
+  if (await publishMirrorFile(directory, conflict, content)) return { fileName: conflict, conflict: true };
+  const safeCopy = `${name}-conflict-${randomUUID()}.${extension}`;
+  if (await publishMirrorFile(directory, safeCopy, content)) return { fileName: safeCopy, conflict: true };
+  throw new Error('다른 파일과 겹치지 않는 Markdown 사본을 만들지 못했습니다.');
+}
+
+export async function mirrorKnowledgeMarkdown(destination: string): Promise<KnowledgeMirrorResult> {
+  if (!path.isAbsolute(destination)) throw new Error('Markdown 미러 대상 폴더를 선택해 주세요.');
+  const base = await fs.realpath(destination);
+  const directory = path.join(base, 'PageDock-Knowledge-Mirror');
+  const settings = await readKnowledgeImportSettings();
+  const library = await fs.realpath(getWorkspaceRoot()).catch(() => path.resolve(getWorkspaceRoot()));
+  const imported = settings.directory ? await fs.realpath(settings.directory).catch(() => path.resolve(settings.directory!)) : null;
+  if (isInside(library, directory) || (imported && isInside(imported, directory))) {
+    throw new Error('현재 라이브러리나 연결된 메모 폴더 바깥에 미러를 만들 수 있습니다.');
+  }
+  await fs.mkdir(directory).catch((error) => { if (errorCode(error) !== 'EEXIST') throw error; });
+  if (!(await fs.lstat(directory)).isDirectory() || path.relative(directory, await fs.realpath(directory))) {
+    throw new Error('Markdown 미러 위치는 일반 폴더여야 합니다.');
+  }
+  const markerText = 'PageDock knowledge mirror. Do not auto-import this folder.\n';
+  if (!await publishMirrorFile(directory, KNOWLEDGE_EXPORT_MARKER, markerText)) throw new Error('이 폴더를 PageDock 미러로 확인하지 못했습니다.');
+
+  const snapshot = await getKnowledgeSnapshot();
+  const topics = [...snapshot.topics].sort((left, right) => left.id.localeCompare(right.id));
+  const entries = [];
+  for (const topic of topics) {
+    const content = topicMarkdown(topic);
+    const fileBase = `${safeFileName(topic.title, 'topic').slice(0, 64)}-${sha256(topic.id).slice(0, 16)}-r${topic.revision}`;
+    const result = await publishMirrorCopy(directory, fileBase, 'md', content);
+    entries.push({ id: topic.id, revision: topic.revision, fileName: result.fileName, sha256: sha256(content), conflict: result.conflict });
+  }
+  const manifestContent = `${JSON.stringify({ format: 'pagedock-knowledge-markdown-mirror', version: 1, topics: entries }, null, 2)}\n`;
+  const manifest = await publishMirrorCopy(directory, `manifest-${sha256(manifestContent).slice(0, 20)}`, 'json', manifestContent);
+  return { directory, topicCount: topics.length, files: [manifest.fileName, ...entries.map((entry) => entry.fileName)],
+    manifest: manifest.fileName, conflictCount: entries.filter((entry) => entry.conflict).length + Number(manifest.conflict) };
 }

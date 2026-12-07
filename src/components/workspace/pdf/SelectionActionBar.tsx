@@ -10,6 +10,7 @@ export interface SelectionActionBarProps {
   onExplain: () => void;
   onDeepSeek: () => void;
   onSideChat: () => void;
+  onLibraryEvidence?: () => void;
   onStudyCard: () => void;
   onClozeCard: () => void;
   onImportant: () => void;
@@ -33,6 +34,7 @@ export function SelectionActionBar({
   onExplain,
   onDeepSeek,
   onSideChat,
+  onLibraryEvidence,
   onStudyCard,
   onClozeCard,
   onImportant,
@@ -137,6 +139,7 @@ export function SelectionActionBar({
         {moreMenuOpen && (
           <div id="pdf-selection-more-menu" role="menu" className="absolute right-0 top-full z-10 mt-1 w-44 rounded-xl border border-outline-variant/25 bg-surface-container-lowest p-1 shadow-ambient" aria-label="선택 영역의 더 많은 작업">
             <p className="px-2 py-1 text-[10px] font-semibold tracking-wide text-on-surface-variant">표시</p>
+            {onLibraryEvidence && <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onLibraryEvidence)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">표시 저장 후 근거 대화</button>}
             <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onConcept)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">개념/정의로 표시</button>
             <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onMemorize)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">외울 것으로 표시</button>
             <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onQuestion)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">질문으로 표시</button>

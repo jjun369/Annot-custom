@@ -92,9 +92,11 @@ export async function POST(req: NextRequest) {
     const {
       pdfPath,
       highlights,
+      sidecarOnly,
     } = body as {
       pdfPath?: string;
       highlights?: Highlight[];
+      sidecarOnly?: boolean;
     };
 
     if (!pdfPath?.trim()) {
@@ -111,11 +113,11 @@ export async function POST(req: NextRequest) {
       rects: normalizeHighlightRects(highlight.rects?.length ? highlight.rects : [highlight.position]),
       position: normalizeHighlightRects(highlight.rects?.length ? highlight.rects : [highlight.position])[0] || highlight.position,
     }));
-    let embedded = true;
+    let embedded = sidecarOnly !== true;
     let warning: string | undefined;
     let result: { highlights: Highlight[]; migrated?: number; added?: number } = { highlights: [] };
 
-    try {
+    if (embedded) try {
       result = await savePdfAnnotations(
         pdfPath.trim(),
         normalizedHighlights.map((highlight) => ({

@@ -135,8 +135,22 @@ function normalizeVisualRegions(value: unknown, documentId?: string): VisualRegi
   return regions.length > 0 ? regions : undefined;
 }
 
-async function readSidecar(pdfPath: string): Promise<StoredHighlightSidecar | null> {
-  const locations = await sidecarPaths(pdfPath);
+function registeredSidecarPaths(pdfPath: string, documentId: string) {
+  return { primary: path.join(getWorkspaceRoot(), '.annot', 'annotations', `${documentId}.json`), legacy: legacySidecarPath(pdfPath), documentId };
+}
+
+export function annotationSearchFiles(pdfPath: string, documentId: string): string[] {
+  const { primary, legacy } = registeredSidecarPaths(pdfPath, documentId);
+  return [primary, legacy];
+}
+
+export async function readSearchAnnotations(pdfPath: string, documentId: string) {
+  const sidecar = await readSidecar(pdfPath, registeredSidecarPaths(pdfPath, documentId));
+  return { highlights: sidecar?.highlights ?? [], regions: sidecar?.visualRegions ?? [] };
+}
+
+async function readSidecar(pdfPath: string, readOnlyLocations?: Awaited<ReturnType<typeof sidecarPaths>>): Promise<StoredHighlightSidecar | null> {
+  const locations = readOnlyLocations ?? await sidecarPaths(pdfPath);
   try {
     let raw: string;
     let migrated = false;
@@ -164,7 +178,7 @@ async function readSidecar(pdfPath: string): Promise<StoredHighlightSidecar | nu
       visualRegions: normalizeVisualRegions(parsed.visualRegions, locations.documentId),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date(0).toISOString(),
     };
-    if (migrated) {
+    if (migrated && !readOnlyLocations) {
       await fs.mkdir(path.dirname(locations.primary), { recursive: true });
       await fs.writeFile(locations.primary, JSON.stringify(result, null, 2), 'utf8');
     }

@@ -2,21 +2,28 @@
 
 import { ArrowDownToLine, BookOpen, ChevronDown, ChevronRight, CircleHelp, Eye, LoaderCircle, Plus, Search, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { InfoHint } from '@/components/common/InfoHint';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { buildKnowledgeSourceReaderUrl } from '@/lib/knowledge-retrieval';
+import { diffKnowledgeLines } from '@/lib/knowledge-diff';
 import { sourceOriginForDisplay } from '@/lib/record-display';
 import { filterStudioDrafts, resolveStudioDraft, studioDraftHrefFromRecordId } from '@/lib/studio-draft-search';
-import { buildStudioPrompt, shouldCloseStudioEscape } from '@/lib/sources-studio-shared';
+import { buildStudioPrompt, findStudioEditSelection, shouldCloseStudioEscape } from '@/lib/sources-studio-shared';
 import type { StudioDraft, StudioReference, StudioSource, StudioSourceKind } from '@/lib/sources-studio';
 import type { TreeNode } from '@/types';
+import { StudioCitationReview } from './StudioCitationReview';
 
 type WorkspaceData = { drafts: StudioDraft[]; sources: StudioSource[]; warnings: string[] };
 type Proposal = {
   requestId: string; content: string; selectedIds: string[]; unselectedReferenceIds: string[];
   note: string; provider: string; model: string;
+  selection?: string; baseHash?: string;
   baseDraft: Pick<StudioDraft, 'id' | 'revision' | 'title' | 'text' | 'references'>;
 };
 type ReferenceTarget = { documentId: string; page: number; rects?: Array<{ x: number; y: number; width: number; height: number }> };
@@ -64,6 +71,24 @@ function FocusableSourceLink({ source, root }: { source: StudioSource; root: Tre
 }
 
 function FocusableReferenceLink({ reference, source, root }: { reference: StudioReference; source?: StudioSource; root: TreeNode | null }) {
+  const [status, setStatus] = useState('');
+  const [opening, setOpening] = useState(false);
+  const evidenceRef = reference.libraryEvidenceRef;
+  if (evidenceRef) return <span>
+    <button type="button" disabled={opening} className="inline-flex items-center gap-1 rounded-lg border border-outline-variant/25 px-2 py-1.5 text-[10px] font-semibold" onClick={async () => {
+      setOpening(true);
+      setStatus('');
+      try {
+        const response = await fetch('/api/local-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(evidenceRef) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        if (typeof data.href !== 'string' || !/^\/(?!\/)/.test(data.href)) throw new Error('원본 위치를 확인할 수 없습니다.');
+        window.location.assign(data.href);
+      } catch (error) { setStatus(error instanceof Error ? error.message : '원본을 열지 못했습니다.'); }
+      finally { setOpening(false); }
+    }}><Eye size={12} />원문 열기</button>
+    {status && <span role="status" className="block text-[10px] text-error">{status}</span>}
+  </span>;
   const draftHref = studioDraftHrefFromRecordId(reference.sourceId);
   if (draftHref) return <Link href={draftHref} className="inline-flex items-center gap-1 rounded-lg border border-outline-variant/25 px-2 py-1.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container"><Eye size={12} />참조 개인 초안</Link>;
   if (source) return <FocusableSourceLink source={source} root={root} />;
@@ -148,6 +173,8 @@ export function StudioWorkspace() {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [proposalMessage, setProposalMessage] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [proposalSelection, setProposalSelection] = useState<string>();
+  const [markdownPreview, setMarkdownPreview] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishResult, setPublishResult] = useState('');
   const [publishHref, setPublishHref] = useState('');
@@ -172,7 +199,8 @@ export function StudioWorkspace() {
     draftText: text,
     instruction,
     references: selectedForRequest,
-  }), [title, text, instruction, selectedForRequest]);
+    selection: proposalSelection,
+  }), [title, text, instruction, selectedForRequest, proposalSelection]);
   const liveProposal = proposal && proposal.requestId && proposal.selectedIds.every((id) => references.some((reference) => reference.sourceId === id)) ? proposal : null;
   const proposalCanApply = Boolean(liveProposal && !dirty && baseDraft && liveProposal.requestId && !busy);
 
@@ -193,6 +221,8 @@ export function StudioWorkspace() {
     setText(draft.text);
     setReferences(draft.references);
     setProposal(null);
+    setProposalSelection(undefined);
+    setMarkdownPreview(false);
     setUndoContent(null);
     setProposalMessage('');
     setRecoveryAvailable(false);
@@ -356,12 +386,21 @@ export function StudioWorkspace() {
     if (draft) installDraft(draft);
   };
 
-  const openPreview = async () => {
+  const openPreview = async (selectionOnly = false) => {
     if (!baseDraft) return;
+    const editor = editorRef.current;
+    const target = selectionOnly && editor
+      ? findStudioEditSelection(text, editor.value.slice(editor.selectionStart, editor.selectionEnd))
+      : null;
+    if (selectionOnly && !target) {
+      setProposalMessage('저장할 본문에서 한 곳에만 나타나는 문구를 최대 8,000자까지 선택해 주세요.');
+      return;
+    }
     if (dirty) {
       const saved = await saveDraft();
       if (!saved) return;
     }
+    setProposalSelection(target?.quote);
     setPreviewOpen(true);
   };
 
@@ -382,12 +421,15 @@ export function StudioWorkspace() {
     try {
       const response = await fetch('/api/sources-studio/proposal', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draftId: requestDraftId, expectedRevision: requestRevision, instruction, referenceIds: selected.map((item) => item.sourceId), provider, model: 'auto' }),
+        body: JSON.stringify({ draftId: requestDraftId, expectedRevision: requestRevision, instruction, referenceIds: selected.map((item) => item.sourceId), provider, model: 'auto', selection: proposalSelection }),
       });
       const body = await readJson(response);
       if (requestId !== proposalEpoch.current || requestDraftId !== activeId || requestEditEpoch !== editEpoch.current) {
         setProposalMessage('초안이나 선택 자료가 바뀌어 늦게 도착한 제안을 버렸습니다. 현재 글은 변경하지 않았습니다.');
         return;
+      }
+      if (proposalSelection !== undefined && (body.selection !== proposalSelection || typeof body.baseHash !== 'string')) {
+        throw new Error('선택한 문구에 해당하는 제안을 확인하지 못했습니다.');
       }
       setProposal({
         requestId: body.requestId as string,
@@ -397,6 +439,7 @@ export function StudioWorkspace() {
         note: body.note as string,
         provider: body.provider as string,
         model: body.model as string,
+        ...(proposalSelection !== undefined ? { selection: proposalSelection, baseHash: body.baseHash as string } : {}),
         baseDraft: {
           id: requestDraftId, revision: requestRevision, title: baseDraft.title,
           text: baseDraft.text, references: baseDraft.references,
@@ -427,15 +470,20 @@ export function StudioWorkspace() {
           expectedText: candidate.baseDraft.text,
           expectedReferences: candidate.baseDraft.references,
           referenceIds: candidate.selectedIds,
+          ...(candidate.selection === undefined ? {} : {
+            selection: candidate.selection, baseHash: candidate.baseHash, replacement: candidate.content,
+          }),
         }),
       });
-      await readJson(response);
+      const validated = await readJson(response);
       if (requestEditEpoch !== editEpoch.current || requestId !== proposal?.requestId || activeId !== candidate.baseDraft.id) {
         setProposalMessage('검토 중 초안이 바뀌어 제안을 적용하지 않았습니다.');
         return;
       }
+      const editedText = candidate.selection === undefined ? candidate.content : validated.editedText;
+      if (typeof editedText !== 'string') throw new Error('확인된 수정 본문을 받지 못했습니다.');
       setUndoContent(text);
-      setText(candidate.content);
+      setText(editedText);
       editEpoch.current += 1;
       setProposalMessage('제안을 본문에 적용했습니다. 아직 저장하지 않았습니다. 적용 취소로 되돌릴 수 있습니다.');
     } catch (error) {
@@ -536,9 +584,13 @@ export function StudioWorkspace() {
         </aside>
 
         <main className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container-lowest">
-          <div className="flex items-center justify-between border-b border-outline-variant/15 px-3 py-2"><div><p className="text-xs font-bold text-on-surface">초안 본문</p><p className="text-[11px] text-on-surface-variant">저장하지 않은 수정은 위 초안 저장을 눌러 보관하세요. AI 제안은 직접 적용할 때만 글에 반영됩니다.</p></div><span className="text-[11px] text-on-surface-variant">{text.length.toLocaleString()}자</span></div>
-          <textarea ref={editorRef} value={text} disabled={!baseDraft || loading} onChange={(event) => { setText(event.target.value); editEpoch.current += 1; if (undoContent !== null) setUndoContent(null); }} placeholder={loading ? '초안을 불러오는 중입니다…' : loadError ? '초안을 불러오지 못했습니다. 다시 불러온 뒤 편집하세요.' : '참조 없이도 쓸 수 있습니다. 이 글은 자동으로 AI에 전송되지 않습니다.'} className="min-h-0 flex-1 resize-none bg-transparent p-4 text-[13px] leading-7 text-on-surface outline-none disabled:cursor-wait disabled:opacity-60 sm:p-6 sm:text-sm" aria-label="초안 본문" aria-busy={loading && !baseDraft} />
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/15 px-3 py-2"><span className="text-[9px] text-outline">{loading && !baseDraft ? '초안 불러오는 중' : busy ? '요청 중이어도 편집할 수 있습니다. 늦게 도착한 결과는 변경된 초안에 적용되지 않습니다.' : '원문 미참조 상태로도 작성 가능'}</span><button type="button" onClick={() => void openPreview()} disabled={busy || loading || !baseDraft} className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-bold text-on-surface-variant disabled:opacity-40"><Eye size={13} />저장 후 요청 검토</button></div>
+          <div className="flex items-center justify-between gap-2 border-b border-outline-variant/15 px-3 py-2"><p className="text-xs font-bold text-on-surface">초안 본문</p><div className="flex items-center gap-3"><span className="text-[11px] text-on-surface-variant">{text.length.toLocaleString()}자</span><button type="button" onClick={() => setMarkdownPreview(!markdownPreview)} aria-pressed={markdownPreview} className="rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-semibold">{markdownPreview ? 'Markdown 편집' : 'Markdown 미리보기'}</button></div></div>
+          {markdownPreview ? <div className="chat-markdown min-h-0 flex-1 overflow-auto p-4 text-sm leading-7 sm:p-6"><ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={{ img: ({ alt }) => <span>{alt || '첨부 이미지'}</span> }}>{text}</ReactMarkdown></div>
+            : <textarea ref={editorRef} value={text} disabled={!baseDraft || loading} onChange={(event) => { setText(event.target.value); editEpoch.current += 1; if (undoContent !== null) setUndoContent(null); }} placeholder={loading ? '초안을 불러오는 중입니다…' : loadError ? '초안을 불러오지 못했습니다. 다시 불러온 뒤 편집하세요.' : '참조 없이도 쓸 수 있습니다. 이 글은 자동으로 AI에 전송되지 않습니다.'} className="min-h-0 flex-1 resize-none bg-transparent p-4 text-[13px] leading-7 text-on-surface outline-none disabled:cursor-wait disabled:opacity-60 sm:p-6 sm:text-sm" aria-label="초안 본문" aria-busy={loading && !baseDraft} />}
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant/15 px-3 py-2">
+            <button type="button" onClick={() => void openPreview(true)} disabled={busy || loading || !baseDraft || markdownPreview} className="rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-bold disabled:opacity-40">선택 문구 수정 요청</button>
+            <button type="button" onClick={() => void openPreview()} disabled={busy || loading || !baseDraft} className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-bold text-on-surface-variant disabled:opacity-40"><Eye size={13} />본문 전체 수정 요청</button>
+          </div>
         </main>
 
         <aside className="flex min-h-[260px] flex-col overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container-lowest">
@@ -552,10 +604,21 @@ export function StudioWorkspace() {
               {references.map((reference) => {
                 const source = data.sources.find((item) => item.id === reference.sourceId);
                 const included = reference.includeInRequest;
+                const evidenceRef = reference.libraryEvidenceRef;
                 return <article key={reference.sourceId} className="mb-2 rounded-xl border border-outline-variant/20 bg-surface-container-low p-2.5">
                   <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="line-clamp-2 break-words text-[12px] font-bold leading-5 text-on-surface" title={reference.title}>{reference.title}</p><p className="mt-0.5 truncate text-[11px] text-on-surface-variant" title={`${LABELS[reference.kind]} · ${reference.originLabel}`}>{LABELS[reference.kind]} · {sourceOriginForDisplay(reference.originLabel)}</p></div><button type="button" onClick={() => { setReferences((current) => current.filter((item) => item.sourceId !== reference.sourceId)); setProposal(null); editEpoch.current += 1; }} aria-label={`${reference.title} 참조 제거`} className="shrink-0 rounded-md p-1 text-outline hover:bg-surface-container-lowest hover:text-on-surface"><X size={14} /></button></div>
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><label className={`flex items-center gap-1.5 text-[11px] font-semibold ${refLimitReached && !included ? 'text-outline' : 'text-on-surface-variant'}`}><input type="checkbox" checked={included} disabled={refLimitReached && !included} onChange={(event) => { const checked = event.target.checked; setReferences((current) => current.map((item) => item.sourceId === reference.sourceId ? { ...item, includeInRequest: checked } : item)); setProposal(null); editEpoch.current += 1; }} />이번 요청에 포함</label><FocusableReferenceLink reference={reference} source={source} root={root} /></div>
                   <details className="mt-1.5 border-t border-outline-variant/15 pt-1.5"><summary className="cursor-pointer text-[11px] font-medium text-on-surface-variant">저장된 발췌 보기</summary><p className="mt-1.5 max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] leading-5 text-on-surface-variant">{reference.excerpt || '미리 볼 본문이 없습니다.'}</p></details>
+                  {evidenceRef && <StudioCitationReview key={`${activeId}:${reference.sourceId}:${evidenceRef.revision}`} reference={{ ...reference, libraryEvidenceRef: evidenceRef }}
+                    onReplace={(replacement) => {
+                      const label = reference.title.match(/^(?:\[S\d+\]\s+|S\d+\s+·\s+)/)?.[0] ?? '';
+                      setReferences((current) => current.map((item) => item.sourceId === reference.sourceId ? {
+                        ...replacement, sourceId: item.sourceId, title: `${label}${replacement.title}`.slice(0, 180).trim(),
+                      } : item));
+                      setProposal(null);
+                      editEpoch.current += 1;
+                      setProposalMessage('참조를 교체했습니다. 본문 인용을 확인한 뒤 초안을 저장하세요.');
+                    }} />}
                 </article>;
               })}
               {!references.length && <div className="p-5 text-center"><p className="text-xs font-semibold text-on-surface">참조 없이 쓸 수 있습니다.</p><p className="mt-1 text-[10px] leading-4 text-on-surface-variant">원문 근거가 필요하면 자료를 추가하고 전송 여부를 선택하세요.</p><Link href="/sources" className="mt-3 inline-block rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-semibold">자료함 열기</Link></div>}
@@ -566,8 +629,10 @@ export function StudioWorkspace() {
             {liveProposal ? <>
               <p className="text-[12px] font-semibold text-on-surface">AI 제안 · 검토 전</p><p className="mt-1 text-[11px] leading-5 text-on-surface-variant">제안의 사실 여부는 확인되지 않았습니다. 필요한 내용을 직접 살펴보세요.</p>
               {liveProposal.unselectedReferenceIds.length > 0 && <p role="alert" className="mt-2 flex items-center gap-1 rounded-lg bg-error-container p-2 text-[12px] text-on-error-container">선택하지 않은 자료가 제안에 언급됐습니다. 적용 전에 확인하세요.<InfoHint label="언급된 자료의 고급 정보" text={`자료 식별자: ${liveProposal.unselectedReferenceIds.join(', ')}`} /></p>}
-              <div className="mt-3 grid gap-2"><section className="rounded-lg border border-outline-variant/20"><h3 className="border-b border-outline-variant/15 px-2.5 py-1.5 text-[9px] font-bold text-outline">현재 본문</h3><pre className="max-h-36 overflow-auto whitespace-pre-wrap p-2.5 text-[10px] leading-4 text-on-surface-variant">{originalText || '(비어 있음)'}</pre></section><section className="rounded-lg border border-primary/25"><h3 className="border-b border-primary/15 px-2.5 py-1.5 text-[9px] font-bold text-primary">제안 본문</h3><pre className="max-h-48 overflow-auto whitespace-pre-wrap p-2.5 text-[10px] leading-4 text-on-surface">{applyPreview}</pre></section></div>
-              <div className="mt-2 flex gap-2"><button type="button" onClick={applyProposal} disabled={!proposalCanApply} className="flex-1 rounded-lg bg-primary px-2.5 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">본문 전체에 적용</button>{undoContent !== null && <button type="button" onClick={undoProposal} className="rounded-lg border border-outline-variant/25 px-2 py-2 text-[10px] font-semibold"><Undo2 size={13} /></button>}</div>
+              {liveProposal.selection === undefined
+                ? <div className="mt-3 grid gap-2"><section className="rounded-lg border border-outline-variant/20"><h3 className="border-b border-outline-variant/15 px-2.5 py-1.5 text-[9px] font-bold text-outline">현재 본문</h3><pre className="max-h-36 overflow-auto whitespace-pre-wrap p-2.5 text-[10px] leading-4 text-on-surface-variant">{originalText || '(비어 있음)'}</pre></section><section className="rounded-lg border border-primary/25"><h3 className="border-b border-primary/15 px-2.5 py-1.5 text-[9px] font-bold text-primary">제안 본문</h3><pre className="max-h-48 overflow-auto whitespace-pre-wrap p-2.5 text-[10px] leading-4 text-on-surface">{applyPreview}</pre></section></div>
+                : <section className="mt-3 rounded-lg border border-outline-variant/20"><h3 className="border-b border-outline-variant/15 px-2.5 py-1.5 text-[10px] font-bold">선택 문구 비교</h3><pre className="max-h-60 overflow-auto whitespace-pre-wrap p-2.5 text-[10px] leading-4">{diffKnowledgeLines(liveProposal.selection, liveProposal.content).map((line, index) => <span key={`${index}-${line.kind}`} className={`block ${line.kind === 'added' ? 'bg-emerald-50 text-emerald-800' : line.kind === 'removed' ? 'bg-red-50 text-red-800' : ''}`}>{line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '− ' : '  '}{line.text || ' '}</span>)}</pre></section>}
+              <div className="mt-2 flex gap-2"><button type="button" onClick={applyProposal} disabled={!proposalCanApply} className="flex-1 rounded-lg bg-primary px-2.5 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{liveProposal.selection === undefined ? '본문 전체에 적용' : '선택 문구에 적용'}</button>{undoContent !== null && <button type="button" onClick={undoProposal} aria-label="제안 적용 되돌리기" className="rounded-lg border border-outline-variant/25 px-2 py-2 text-[10px] font-semibold"><Undo2 size={13} /></button>}</div>
               {!proposalCanApply && <p className="mt-1 text-[11px] leading-5 text-error">초안이 바뀌었습니다. 현재 제안은 적용할 수 없습니다.</p>}
             </> : <div className="flex h-full flex-col items-center justify-center text-center"><CircleHelp size={22} className="text-outline" /><p className="mt-2 text-xs font-semibold text-on-surface">아직 제안이 없습니다.</p><p className="mt-1 text-[10px] leading-4 text-on-surface-variant">요청 검토에서 선택 범위를 확인한 다음 직접 실행하세요.</p></div>}
           </div>}
@@ -578,7 +643,7 @@ export function StudioWorkspace() {
 
     {pickerOpen && <ReferencePicker sources={data.sources} currentIds={[...selectedIds]} onAdd={addReference} onClose={() => setPickerOpen(false)} />}
     {previewOpen && baseDraft && <ConfirmationDialog title="AI 요청 전송 내용 확인" confirmLabel="확인 후 AI 제안 요청" busy={busy} onCancel={() => setPreviewOpen(false)} onConfirm={() => void requestProposal()}>
-      <p className="font-semibold text-on-surface">AI에 보낼 내용: 저장한 초안 + 직접 고른 자료 {includedCount}개 + 아래 요청</p>
+      <p className="font-semibold text-on-surface">AI에 보낼 내용: {proposalSelection === undefined ? '저장한 초안 전체' : '초안 제목과 선택한 문구'} + 직접 고른 자료 {includedCount}개 + 아래 요청</p>
       <p className="mt-1">자료를 목록에 추가해도 전송되지 않습니다. 이 확인을 누르면 선택한 텍스트가 {provider === 'codex' ? 'Codex' : 'Claude'}로 전송됩니다.</p>
       <label className="mt-3 block font-semibold text-on-surface">요청 내용
         <textarea value={instruction} onChange={(event) => setInstruction(event.target.value)} maxLength={8_000} rows={3} className="mt-1 w-full rounded-lg border border-outline-variant/25 bg-surface-container-low p-2 text-xs font-normal leading-5 outline-none focus:border-primary" />

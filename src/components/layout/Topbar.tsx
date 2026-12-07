@@ -5,6 +5,8 @@ import { Search, MessageSquare, PanelRightOpen, X, Loader2, FileText } from 'luc
 import { useWorkspace } from '@/lib/workspace-store';
 import { PaperMetadata, TreeNode } from '@/types';
 import { AppHeader } from '@/components/layout/AppHeader';
+import { LocalSearch } from '@/components/knowledge/LocalSearch';
+import Link from 'next/link';
 
 interface SearchResult {
   pdf: TreeNode;
@@ -15,11 +17,13 @@ interface SearchResult {
 export function Topbar() {
   const {
     activeSessionFolder,
+    activePdf,
     chatOpen,
     toggleChat,
     openPdf,
   } = useWorkspace();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [paperOnly, setPaperOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -48,13 +52,13 @@ export function Topbar() {
   }, []);
 
   useEffect(() => {
-    if (!searchOpen) return;
+    if (!searchOpen || !paperOnly) return;
     const timeout = window.setTimeout(() => searchInputRef.current?.focus(), 0);
     return () => window.clearTimeout(timeout);
-  }, [searchOpen]);
+  }, [paperOnly, searchOpen]);
 
   useEffect(() => {
-    if (!searchOpen) return;
+    if (!searchOpen || !paperOnly) return;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setResults([]);
@@ -78,7 +82,7 @@ export function Topbar() {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [query, searchOpen]);
+  }, [paperOnly, query, searchOpen]);
 
   return (
     <>
@@ -87,6 +91,8 @@ export function Topbar() {
         onSearch={() => setSearchOpen(true)}
         actions={(
           <div className="mr-1 flex items-center gap-1 border-r border-outline-variant/35 pr-2">
+            {activePdf?.documentId && <Link href={`/library-evidence?document=${encodeURIComponent(activePdf.documentId)}`}
+              className="rounded-lg px-2.5 py-2 text-xs font-medium text-on-surface-variant hover:bg-surface-container">이 PDF 근거 대화</Link>}
             <button
               type="button"
               onClick={openSideChat}
@@ -122,6 +128,16 @@ export function Topbar() {
           }}
         >
           <div role="dialog" aria-modal="true" aria-label="통합 검색" className="w-full max-w-2xl overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container-lowest shadow-ambient">
+            <div className="flex items-center gap-2 border-b border-outline-variant/20 px-4 py-2">
+              <button type="button" onClick={() => setPaperOnly(false)} aria-pressed={!paperOnly} className="rounded-lg px-2 py-1 text-xs font-semibold aria-pressed:bg-primary-container">통합 로컬 검색</button>
+              <button type="button" onClick={() => setPaperOnly(true)} aria-pressed={paperOnly} className="rounded-lg px-2 py-1 text-xs font-semibold aria-pressed:bg-primary-container">논문 파일 검색</button>
+              <button type="button" onClick={() => setSearchOpen(false)} aria-label="검색 닫기" className="ml-auto rounded-lg p-2"><X size={16} /></button>
+            </div>
+            {!paperOnly ? <div className="p-3"><LocalSearch inDialog onOpen={async (hit) => {
+              if (hit.kind === 'note' || hit.kind === 'topic') window.location.assign(`/knowledge?${hit.kind}=${encodeURIComponent(hit.id)}`);
+              if (hit.kind === 'source') window.location.assign(`/sources?source=${encodeURIComponent(hit.id)}`);
+              if (hit.kind === 'draft') window.location.assign(`/studio?draft=${encodeURIComponent(hit.id)}`);
+            }} /></div> : <>
             <div className="flex items-center gap-3 border-b border-outline-variant/20 px-4 py-3">
               <Search size={18} className="text-outline" />
               <input
@@ -132,13 +148,6 @@ export function Topbar() {
                 className="min-w-0 flex-1 bg-transparent text-sm text-on-surface outline-none placeholder:text-outline"
               />
               <kbd className="hidden rounded bg-surface-container px-2 py-1 text-[10px] text-outline sm:inline">ESC</kbd>
-              <button
-                onClick={() => setSearchOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container"
-                aria-label="검색 닫기"
-              >
-                <X size={16} />
-              </button>
             </div>
             <div className="max-h-[55vh] overflow-y-auto p-2">
               {searching && (
@@ -179,6 +188,7 @@ export function Topbar() {
                 </button>
               ))}
             </div>
+            </>}
           </div>
         </div>
       )}

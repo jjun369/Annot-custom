@@ -106,6 +106,22 @@ function getSessionsFile(folderPath: string): string {
   return path.join(getAnnotDir(folderPath), 'sessions.json');
 }
 
+export function readerSearchSessionsFile(folderPath: string): string {
+  return getSessionsFile(folderPath);
+}
+
+export async function readSavedReaderSessions(folderPath: string): Promise<StoredSession[]> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(getSessionsFile(folderPath), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  const records = JSON.parse(raw) as StoredSessionRecord[];
+  return records.map((session) => normalizeSession(folderPath, session)).filter((session) => session.sessionKind === 'pdf');
+}
+
 async function ensureSessionsFile(folderPath: string): Promise<string> {
   await ensureDir(getAnnotDir(folderPath));
   const sessionsFile = getSessionsFile(folderPath);
@@ -167,8 +183,8 @@ async function inferPdfPathFromSession(folderPath: string, session: StoredSessio
 
 function normalizeSession(folderPath: string, session: StoredSessionRecord): StoredSession {
   const normalizedFolderPath = sanitizeRelativePath(folderPath);
-  const sessionKind: SessionKind = session.sessionKind === 'sidechat'
-    ? 'sidechat'
+  const sessionKind: SessionKind = session.sessionKind === 'sidechat' || session.sessionKind === 'library-evidence'
+    ? session.sessionKind
     : session.sessionKind === 'pdf' || typeof session.pdfPath === 'string' ? 'pdf' : 'folder';
   const normalizedPdfPath = sessionKind === 'pdf' && typeof session.pdfPath === 'string' && session.pdfPath.length > 0
     ? normalizePdfPath(session.pdfPath)
@@ -260,6 +276,7 @@ async function reconcileSession(folderPath: string, session: StoredSession): Pro
 }
 
 function matchesSession(session: StoredSession, options: SessionListOptions): boolean {
+  if (session.sessionKind === 'library-evidence' && options.sessionKind !== 'library-evidence') return false;
   if (options.provider && session.provider !== options.provider) {
     return false;
   }
@@ -566,7 +583,7 @@ export async function createSession(
 
   const sessionKind = options.sessionKind === 'pdf'
     ? 'pdf'
-    : options.sessionKind === 'sidechat' ? 'sidechat' : 'folder';
+    : options.sessionKind === 'sidechat' || options.sessionKind === 'library-evidence' ? options.sessionKind : 'folder';
   const provider = options.provider ?? DEFAULT_AI_PROVIDER;
   const pdfPath = sessionKind === 'pdf' && options.pdfPath
     ? normalizePdfPath(options.pdfPath)

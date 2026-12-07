@@ -13,7 +13,7 @@ export interface TreeNode {
 
 // ── Sessions ────────────────────────────────────────────────────
 
-export type SessionKind = 'folder' | 'pdf' | 'sidechat';
+export type SessionKind = 'folder' | 'pdf' | 'sidechat' | 'library-evidence';
 export type AIProvider = 'codex' | 'claude';
 export type ReasoningEffort = 'auto' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
@@ -131,6 +131,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  libraryEvidence?: import('@/lib/library-evidence-types').LibraryEvidenceSnapshot;
+  libraryCitations?: import('@/lib/library-evidence-types').LibraryCitation[];
   model?: string;
   sourceContext?: ChatSourceContext;
   /** Exact bounded local-note excerpts included for this turn; absent means no note lookup. */

@@ -48,6 +48,45 @@ finally:
     document.close()
 `;
 
+const PDFJS_TEXT_SCRIPT = String.raw`
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+const require = createRequire(import.meta.url);
+const packageDir = path.dirname(require.resolve('pdfjs-dist/package.json'));
+const folder = (name) => path.join(packageDir, name).split(path.sep).join('/') + '/';
+const write = async (event) => {
+  if (!process.stdout.write(JSON.stringify(event) + '\n')) await once(process.stdout, 'drain');
+};
+const task = getDocument({
+  url: pathToFileURL(process.argv[1]).href,
+  cMapUrl: folder('cmaps'),
+  cMapPacked: true,
+  standardFontDataUrl: folder('standard_fonts'),
+  wasmUrl: folder('wasm'),
+  isEvalSupported: false,
+  useWorkerFetch: false,
+  verbosity: 0,
+});
+try {
+  const document = await task.promise;
+  await write({ type: 'totalPages', totalPages: document.numPages });
+  for (let page = 1; page <= document.numPages; page++) {
+    const source = await document.getPage(page);
+    const content = await source.getTextContent();
+    const text = content.items.map((item) => 'str' in item ? item.str + (item.hasEOL ? '\n' : ' ') : '').join('').trim();
+    await write({ type: 'page', page, text });
+    source.cleanup();
+  }
+  await write({ type: 'done', pages: document.numPages });
+} finally {
+  await task.destroy();
+}
+`;
+
 function pythonCandidates(): string[] {
   return buildExecutableCandidates(
     [process.env.PAGEDOCK_PYTHON_BIN, process.env.ANNOT_PYTHON_BIN, process.env.PYTHON_BIN, process.env.PYTHON],
@@ -104,9 +143,11 @@ export async function startPdfTextExtraction(
   pdfPath: string,
   onEvent: (event: PdfTextStreamEvent) => void | Promise<void>,
 ): Promise<PdfTextExtraction> {
-  const python = await resolvePython();
   const absolutePath = resolveFolderPath(pdfPath);
-  const child = spawn(python.command, [...python.prefix, '-c', PDF_TEXT_SCRIPT, absolutePath], {
+  const python = process.env.PAGEDOCK_PDF_TEXT_ENGINE === 'node' ? null : await resolvePython();
+  const args = python ? [...python.prefix, '-c', PDF_TEXT_SCRIPT, absolutePath]
+    : ['--input-type=module', '-e', PDFJS_TEXT_SCRIPT, '--', absolutePath];
+  const child = spawn(python?.command ?? process.execPath, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
     env: {
@@ -115,6 +156,7 @@ export async function startPdfTextExtraction(
       PYTHONUTF8: '1',
     },
   });
+  child.stdout.setEncoding('utf8');
 
   let cancelled = false;
   let stderr = '';
@@ -146,7 +188,7 @@ export async function startPdfTextExtraction(
     try {
       for await (const chunk of child.stdout) {
         resetIdleTimer();
-        buffer += (chunk as Buffer).toString('utf8');
+        buffer += chunk;
         if (Buffer.byteLength(buffer, 'utf8') > MAX_EVENT_LINE_BYTES) {
           throw new Error('PDF 본문 한 페이지가 허용된 크기를 초과했습니다.');
         }

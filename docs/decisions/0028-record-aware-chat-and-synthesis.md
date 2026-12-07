@@ -25,6 +25,12 @@ PDF sidecars, personal Sources/Studio notes, Knowledge captures/wiki topics, and
 - Saved Studio drafts can be found again through the existing local record search and included only through the existing explicit synthesis selection or Reader record-context preview. Their text remains a revisitable interpretation, never an automatically promoted source or wiki revision.
 - Generated content enters existing review gates only after a deliberate user save and capture action.
 
+## Library Evidence extension (2026-12-06)
+
+The separate Library Evidence session kind adds a turn-scoped opt-in for selected documents, a project, or an explicitly chosen whole Library. Search runs locally. The user approves individual excerpts, and the server resolves the canonical records and recomputes the packet before invoking the existing account transport. The turn ledger charges the exact serialized evidence payload, with a maximum of eight records and 8,000 characters. A saved assistant citation is verified against its own turn's supplied ID and exact quotation. Opening it resolves the source again against its current revision. Existing messages and legacy sessions need no migration.
+
+The read-only MCP implementation can serve an isolated local turn for tests and integration. Live Codex CLI attachment requires demonstrable tool and filesystem confinement on the target runtime, including Windows, and separate approval for any scope beyond the preview. Until that requirement is met, the account transport sends only approved evidence. No global Codex settings are written.
+
 ## Verification
 
 Synthetic tests cover per-document scope, provenance labels, query ranking, deduplication, record and total-text bounds, missing sidecars, no retrieval when off, explicit selected synthesis scope, and unchanged Knowledge/SQLite/backup formats. Provider tests verify common untrusted-context construction without a real model call.

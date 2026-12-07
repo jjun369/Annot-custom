@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS, KNOWLEDGE_PROVENANCE_LABELS, knowledgePromotionKinds } from '@/lib/knowledge-provenance';
+import { knowledgeLinkMarker, remarkKnowledgeLinks } from '@/lib/knowledge-links';
 
 let store: typeof import('@/lib/knowledge-store');
 
@@ -179,6 +180,53 @@ describe('knowledge store v2', () => {
     expect(await readFile(path.join(result.directory, 'INDEX.md'), 'utf8')).toContain('PageDock 지식 내보내기');
     await expect(exportModule.exportKnowledgeMarkdown(folder)).rejects.toThrow(/메모 폴더 안으로/);
   });
+
+  test('mirrors exact Markdown, preserves externally modified copies, and publishes an ID manifest', async () => {
+    const destination = await mkdtemp(path.join(tmpdir(), 'pagedock-mirror-test-'));
+    try {
+      const { mirrorKnowledgeMarkdown } = await import('@/lib/knowledge-export');
+      const existing = (await store.getKnowledgeSnapshot()).topics[0];
+      const noteId = existing.sourceNoteIds[0];
+      const markdown = `  \r\n[[topic:${existing.id}]] [[note:${noteId}]]\n\n| a | b |\n\n<!-- preserve -->  \n`;
+      const change = { title: existing.title, summary: existing.summary, bodyMarkdown: markdown, expectedRevision: existing.revision };
+      const updated = await store.editKnowledgeTopic(existing.id, change);
+      await expect(store.editKnowledgeTopic(existing.id, change)).rejects.toThrow(/다른 곳에서/);
+      expect((await store.getKnowledgeSnapshot()).topics.find((topic) => topic.id === updated.id)?.bodyMarkdown).toBe(markdown);
+      const { findLocalBacklinkCandidates } = await import('@/lib/local-search');
+      expect(await findLocalBacklinkCandidates(`note:${noteId}`)).toContainEqual({ kind: 'topic', id: updated.id, title: updated.title });
+      const first = await mirrorKnowledgeMarkdown(destination);
+      const manifest = JSON.parse(await readFile(path.join(first.directory, first.manifest), 'utf8'));
+      const published = manifest.topics.find((topic: { id: string }) => topic.id === updated.id);
+      expect(published.revision).toBe(updated.revision);
+      const mirrorFile = path.join(first.directory, published.fileName);
+      expect(await readFile(mirrorFile, 'utf8')).toContain(markdown);
+      expect((await mirrorKnowledgeMarkdown(destination)).manifest).toBe(first.manifest);
+      await writeFile(mirrorFile, 'external edits');
+      const second = await mirrorKnowledgeMarkdown(destination);
+      expect(second.conflictCount).toBe(1);
+      const secondManifest = JSON.parse(await readFile(path.join(second.directory, second.manifest), 'utf8'));
+      const preserved = secondManifest.topics.find((topic: { id: string }) => topic.id === updated.id);
+      expect(await readFile(mirrorFile, 'utf8')).toBe('external edits');
+      expect(await readFile(path.join(second.directory, preserved.fileName), 'utf8')).toContain(markdown);
+    } finally {
+      await rm(destination, { recursive: true, force: true });
+    }
+  });
+});
+
+test('resolves stable Wiki links by current titles and leaves code and broken targets safe', () => {
+  const root = { type: 'root', children: [{ type: 'paragraph', children: [
+    { type: 'text', value: '[[topic:device-id]] [[note:missing|메모]]' },
+    { type: 'inlineCode', value: '[[topic:device-id]]' },
+  ] }] };
+  remarkKnowledgeLinks({ titles: new Map([['topic:device-id', '새 제목']]) })(root);
+  expect(root.children[0].children).toMatchObject([
+    { type: 'link', url: '/knowledge?topic=device-id', children: [{ type: 'text', value: '새 제목' }] },
+    { type: 'text', value: ' ' },
+    { type: 'text', value: '메모 (연결 없음)' },
+    { type: 'inlineCode', value: '[[topic:device-id]]' },
+  ]);
+  expect(knowledgeLinkMarker('topic', '../outside')).toBeUndefined();
 });
 
 describe('knowledge provenance and human review attention', () => {

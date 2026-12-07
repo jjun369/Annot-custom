@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getProviderRuntime } from '@/lib/ai-providers';
 import { normalizeModelPreference } from '@/lib/ai-providers/model-policy';
 import { normalizeReasoningEffort } from '@/lib/ai-providers/reasoning-policy';
 import { getStudioSnapshot, isStudioProposalBaseCurrent, validateStudioProposalBase } from '@/lib/sources-studio';
-import { buildStudioPrompt, inspectProposalReferenceIds, makeStudioExcerpt } from '@/lib/sources-studio-shared';
+import { applyStudioEditSelection, buildStudioPrompt, findStudioEditSelection, inspectProposalReferenceIds, makeStudioExcerpt } from '@/lib/sources-studio-shared';
 import type { StudioDraft } from '@/lib/sources-studio';
 import type { AIProvider, ReasoningEffort } from '@/types';
 
@@ -19,6 +19,7 @@ export async function POST(request: NextRequest) {
       draftId?: string; expectedRevision?: number; instruction?: string;
       referenceIds?: string[]; provider?: AIProvider; model?: string; reasoningEffort?: ReasoningEffort;
       validateOnly?: boolean; expectedTitle?: string; expectedText?: string; expectedReferences?: unknown;
+      selection?: string; baseHash?: string; replacement?: string;
     };
     if (!body.draftId || !Number.isInteger(body.expectedRevision)) {
       return NextResponse.json({ error: '저장된 초안과 revision이 필요합니다.' }, { status: 400 });
@@ -29,6 +30,11 @@ export async function POST(request: NextRequest) {
     if (draft.revision !== body.expectedRevision) return NextResponse.json({ error: '초안이 바뀌었습니다. 저장 후 요청을 다시 준비해 주세요.' }, { status: 409 });
     const ids = Array.isArray(body.referenceIds) ? [...new Set(body.referenceIds.filter((id): id is string => typeof id === 'string'))] : [];
     if (ids.length > 6) return NextResponse.json({ error: '한 번의 요청에는 자료를 최대 6개까지 포함할 수 있습니다.' }, { status: 400 });
+    const baseHash = createHash('sha256').update(draft.text).digest('hex');
+    const selection = typeof body.selection === 'string' ? findStudioEditSelection(draft.text, body.selection) : null;
+    if (body.selection !== undefined && (!selection || selection.quote !== body.selection)) {
+      return NextResponse.json({ error: '선택 문장이 바뀌었거나 여러 곳에 있습니다. 저장된 초안에서 한 곳에만 나타나는 문구를 선택해 주세요.' }, { status: 409 });
+    }
     if (body.validateOnly === true) {
       if (typeof body.expectedTitle !== 'string' || typeof body.expectedText !== 'string'
         || !Array.isArray(body.expectedReferences)) return NextResponse.json({ error: '제안 기준 자료가 올바르지 않습니다.' }, { status: 400 });
@@ -37,9 +43,14 @@ export async function POST(request: NextRequest) {
         expectedTitle: body.expectedTitle, expectedText: body.expectedText,
         expectedReferences: body.expectedReferences as StudioDraft['references'], selectedSourceIds: ids,
       });
-      return valid
-        ? NextResponse.json({ valid: true })
-        : NextResponse.json({ valid: false, error: '제안 이후 초안이나 자료가 바뀌어 이 결과는 적용할 수 없습니다.' }, { status: 409 });
+      if (!valid || (selection && body.baseHash !== baseHash)) {
+        return NextResponse.json({ valid: false, error: '제안 이후 초안이나 자료가 바뀌어 이 결과는 적용할 수 없습니다.' }, { status: 409 });
+      }
+      if (!selection) return NextResponse.json({ valid: true });
+      const editedText = typeof body.replacement === 'string' ? applyStudioEditSelection(draft.text, selection.quote, body.replacement) : null;
+      return editedText === null
+        ? NextResponse.json({ error: '선택 범위 또는 제안 길이를 확인해 주세요.' }, { status: 409 })
+        : NextResponse.json({ valid: true, editedText });
     }
     const shelf = new Map(draft.references.map((reference) => [reference.sourceId, reference]));
     const selected = ids.map((id) => {
@@ -64,6 +75,7 @@ export async function POST(request: NextRequest) {
       draftText: draft.text,
       instruction,
       references: selected,
+      ...(selection ? { selection: selection.quote } : {}),
     });
     const result = await getProviderRuntime(provider).runTurn({
       model,
@@ -82,10 +94,14 @@ export async function POST(request: NextRequest) {
       selectedSourceIds: ids,
     });
     if (!stillCurrent) return NextResponse.json({ error: 'AI 응답을 기다리는 동안 초안 또는 선택 자료가 바뀌었습니다. 결과를 버렸습니다.' }, { status: 409 });
+    if (selection && applyStudioEditSelection(draft.text, selection.quote, result.content) === null) {
+      return NextResponse.json({ error: '제안 결과가 초안의 본문 한도를 넘었습니다.' }, { status: 422 });
+    }
     const selectedIds = selected.map((reference) => reference.sourceId);
     return NextResponse.json({
       requestId: randomUUID(),
       content: result.content,
+      ...(selection ? { selection: selection.quote, baseHash } : {}),
       provider,
       model,
       selectedIds,

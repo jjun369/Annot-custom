@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PageDock Tauri",
+  "version": "0.10.0",
+  "identifier": "app.pagedock.preview",
+  "build": { "frontendDist": "startup" },
+  "app": { "windows": [] },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../build/icon.ico", "../build/icon.png"],
+    "resources": { "../dist-tauri/runtime/": "runtime/" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}
