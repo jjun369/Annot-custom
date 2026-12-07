@@ -26,7 +26,7 @@ await mkdir(runtime);
 const app = path.join(runtime, 'app');
 const standalone = path.join(repo, '.next', 'standalone');
 const runtimeEntries = new Set(['.next', 'node_modules', 'package.json', 'server.js']);
-await cp(standalone, app, { recursive: true, verbatimSymlinks: true,
+await cp(standalone, app, { recursive: true, dereference: true,
   filter: (source) => source === standalone || runtimeEntries.has(path.relative(standalone, source).split(path.sep)[0]),
 });
 await access(path.join(app, 'server.js'));
