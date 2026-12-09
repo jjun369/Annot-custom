@@ -3,9 +3,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   completeKnowledgeTopicReview,
   editKnowledgeTopic,
+  publishFinishedKnowledgeNote,
   requestKnowledgeTopicReview,
   restoreKnowledgeTopicRevision,
 } from '@/lib/knowledge-store';
+
+export async function POST(request: NextRequest) {
+  try {
+    const { noteId } = await request.json() as { noteId?: unknown };
+    if (typeof noteId !== 'string' || !noteId || noteId.length > 220) {
+      return NextResponse.json({ error: '보관할 메모를 선택해 주세요.' }, { status: 400 });
+    }
+    return NextResponse.json({ topic: await publishFinishedKnowledgeNote(noteId) });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : '정리된 노트를 저장하지 못했습니다.' }, { status: 409 });
+  }
+}
 
 export async function PATCH(request: NextRequest) {
   try {

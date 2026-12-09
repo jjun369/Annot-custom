@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, BookOpenText, Check, X } from 'lucide-react';
+import { KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';
 
 import type { KnowledgeConflict, KnowledgeNote, KnowledgeTopic } from '@/lib/knowledge-store';
 
@@ -44,7 +45,7 @@ export function KnowledgeConflictCard({
       </div>
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <div className="rounded-xl bg-amber-50 p-4"><div className="flex items-center gap-1 text-[10px] font-bold text-amber-800"><AlertTriangle size={12} />충돌 주장</div><ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5">{conflict.sourceClaims.map((claim) => <li key={claim}>{claim}</li>)}</ul></div>
-        <div className="rounded-xl bg-surface-container-low p-4"><div className="text-[10px] font-bold text-outline">원본 · {note?.sourceName}</div><p className="mt-2 whitespace-pre-wrap text-xs leading-5">{note?.rawText}</p></div>
+        <div className="rounded-xl bg-surface-container-low p-4"><div className="text-[10px] font-bold text-outline">원본 · {note?.sourceName}</div>{note && <KnowledgeNoteText text={note.rawText} sourceName={note.sourceName} />}</div>
       </div>
       <label className="mt-4 block text-[10px] font-bold text-on-surface-variant">해결 메모<textarea value={resolutionNote} onChange={(event) => setResolutionNote(event.target.value)} placeholder="예: Node 20과 Node 24의 조건 차이로 판단함" className="mt-1 h-20 w-full resize-y rounded-xl border border-outline-variant/30 px-3 py-2 text-xs leading-5 outline-none focus:border-primary" /></label>
       <div className="mt-3 flex flex-wrap justify-end gap-2">

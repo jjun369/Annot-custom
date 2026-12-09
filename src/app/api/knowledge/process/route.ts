@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCodexCliAuthStatus } from '@/lib/codex-exec';
 import { analyzeKnowledgeNote } from '@/lib/knowledge-ai';
 import { isKnowledgeChatGptOAuth } from '@/lib/knowledge-auth';
+import { KnowledgeModelSelectionError } from '@/lib/knowledge-models';
 import {
   findKnowledgeTopicCandidates,
   getKnowledgeNote,
@@ -16,9 +17,13 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   let noteId = '';
   try {
-    const body = await request.json() as { noteId?: string };
+    const body = await request.json() as { noteId?: string; model?: unknown };
     noteId = body.noteId?.trim() ?? '';
     if (!noteId) return NextResponse.json({ error: 'noteId가 필요합니다.' }, { status: 400 });
+    const modelChoice = body.model ?? 'auto';
+    if (typeof modelChoice !== 'string' || !modelChoice.trim() || modelChoice.length > 160) {
+      return NextResponse.json({ error: '정리에 사용할 모델을 다시 선택해 주세요.' }, { status: 400 });
+    }
 
     // Knowledge processing is intentionally OAuth-only. Do not relax this to
     // `authenticated === true`; that would silently allow API-key billing.
@@ -35,6 +40,7 @@ export async function POST(request: NextRequest) {
     const analysis = await analyzeKnowledgeNote(note, candidates, {
       signal: request.signal,
       timeoutMs: 285_000,
+      modelChoice,
     });
     if (request.signal.aborted) {
       const error = new Error('사용자가 AI 정리를 취소했습니다.');
@@ -44,7 +50,12 @@ export async function POST(request: NextRequest) {
     const reviews = await saveKnowledgeProposals(note.id, analysis);
     return NextResponse.json({ analysis, reviews });
   } catch (error) {
-    const message = error instanceof Error ? error.message : '메모를 분석하지 못했습니다.';
+    if (error instanceof KnowledgeModelSelectionError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    const message = error instanceof Error && error.name === 'TimeoutError'
+      ? 'AI 정리가 제한시간을 넘겨 중지되었습니다. 다시 시도해 주세요.'
+      : error instanceof Error ? error.message : '메모를 분석하지 못했습니다.';
     if (noteId) {
       try {
         if (error instanceof Error && error.name === 'AbortError') await resetKnowledgeNoteToInbox(noteId);

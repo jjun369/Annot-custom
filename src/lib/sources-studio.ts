@@ -38,6 +38,7 @@ export interface StudioDraft {
   revision: number;
   createdAt: string;
   updatedAt: string;
+  trashedAt?: string;
 }
 
 export interface StudioSource {
@@ -150,7 +151,7 @@ function normalizeStore(value: unknown): StudioStore {
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.sources) || !Array.isArray(value.drafts)) {
     throw new Error('Sources/Studio 저장 데이터의 형식을 확인할 수 없습니다. 원본 파일은 보존했습니다.');
   }
-  if (value.sources.length > MAX_SOURCE_METADATA || value.drafts.length > MAX_DRAFTS) {
+  if (value.sources.length > MAX_SOURCE_METADATA) {
     throw new Error('Sources/Studio 저장 데이터가 지원 범위를 넘었습니다. 원본 파일은 보존했습니다.');
   }
   const sources = value.sources.flatMap((entry): SourceMetadata[] => {
@@ -208,7 +209,8 @@ function normalizeStore(value: unknown): StudioStore {
       || typeof entry.title !== 'string' || typeof entry.createdAt !== 'string' || typeof entry.updatedAt !== 'string'
       || !Array.isArray(entry.references) || typeof entry.revision !== 'number' || !Number.isSafeInteger(entry.revision) || entry.revision < 1) throw new Error('Sources/Studio 초안 레코드가 올바르지 않습니다. 원본 파일은 보존했습니다.');
     if (entry.title.length > MAX_TITLE_CHARS || entry.text.length > MAX_TEXT_CHARS
-      || entry.references.length > MAX_REFERENCES) throw new Error('Sources/Studio 초안이 저장 한도를 넘었습니다. 원본 파일은 보존했습니다.');
+      || entry.references.length > MAX_REFERENCES
+      || (entry.trashedAt !== undefined && (typeof entry.trashedAt !== 'string' || !Number.isFinite(Date.parse(entry.trashedAt))))) throw new Error('Sources/Studio 초안이 올바르지 않거나 저장 한도를 넘었습니다. 원본 파일은 보존했습니다.');
     const references = entry.references.map(normalizeReference);
     if (references.some((item) => !item)) throw new Error('Sources/Studio 참조 레코드가 올바르지 않습니다. 원본 파일은 보존했습니다.');
     return [{
@@ -220,9 +222,10 @@ function normalizeStore(value: unknown): StudioStore {
       revision: Number.isInteger(entry.revision) && Number(entry.revision) > 0 ? Number(entry.revision) : 1,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
+      ...(typeof entry.trashedAt === 'string' ? { trashedAt: entry.trashedAt } : {}),
     }];
   });
-  if (sources.length !== value.sources.length || drafts.length !== value.drafts.length) {
+  if (sources.length !== value.sources.length || drafts.length !== value.drafts.length || drafts.filter((draft) => !draft.trashedAt).length > MAX_DRAFTS) {
     throw new Error('Sources/Studio 저장 데이터의 일부를 해석할 수 없습니다. 원본 파일은 보존했습니다.');
   }
   return { ...value, version: 1, sources, drafts } as StudioStore;
@@ -304,6 +307,7 @@ async function reconcilePendingCaptures(resolvedIds = new Map<string, string>())
     const capture = item.pendingCapture!;
     try {
       const result = await captureKnowledgeNotes([{ text: capture.text, sourceName: capture.sourceName }]);
+      if (result.duplicates[0]?.trashed) throw new Error('같은 자료가 휴지통에 있습니다. 먼저 복원해 주세요.');
       const noteId = result.captured[0]?.id ?? result.duplicates[0]?.existingNoteId;
       if (!noteId) throw new Error('Knowledge 캡처 ID가 없습니다.');
       await mutateStore((store) => {
@@ -348,7 +352,7 @@ export async function readStudioSearchInputs() {
   await writeQueue;
   const store = await readStore();
   return {
-    drafts: store.drafts,
+    drafts: store.drafts.filter((draft) => !draft.trashedAt),
     sources: new Map(store.sources.filter((source) => !source.pendingCapture).map((source) => [source.id, source])),
   };
 }
@@ -434,7 +438,7 @@ export async function getStudioSnapshot(): Promise<{ drafts: StudioDraft[]; sour
     });
   }
   return {
-    drafts: [...store.drafts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    drafts: store.drafts.filter((draft) => !draft.trashedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     sources: sources.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     warnings,
   };
@@ -443,6 +447,10 @@ export async function getStudioSnapshot(): Promise<{ drafts: StudioDraft[]; sour
 async function beginStudioCapture(input: {
   kind: StudioSourceKind; title: string; url?: string; text: string; tags?: string[]; sourceName: string;
 }): Promise<StudioSource> {
+  const { notes } = await getKnowledgeSnapshot({ includeTrashed: true });
+  if (notes.some((note) => note.trashedAt && !note.attachments?.length && note.rawText === input.text)) {
+    throw new Error('같은 자료가 휴지통에 있습니다. 먼저 복원해 주세요.');
+  }
   const now = new Date().toISOString();
   const pendingId = `pending:${randomUUID()}`;
   await mutateStore((store) => {
@@ -593,11 +601,24 @@ export async function createStudioDraft(input: { title?: string; text?: string; 
   if (references.length > MAX_REFERENCES || references.some((reference) => !reference)
     || new Set(references.map((reference) => reference!.sourceId)).size !== references.length) throw new Error('초안 참조 정보가 올바르지 않습니다.');
   return mutateStore((store) => {
-    if (store.drafts.length >= MAX_DRAFTS) throw new Error(`초안은 최대 ${MAX_DRAFTS}개까지 보관할 수 있습니다.`);
+    if (store.drafts.filter((draft) => !draft.trashedAt).length >= MAX_DRAFTS) throw new Error(`활성 초안은 최대 ${MAX_DRAFTS}개까지 보관할 수 있습니다.`);
     const now = new Date().toISOString();
     const draft: StudioDraft = { id: randomUUID(), title, text, references: references as StudioReference[], revision: 1, createdAt: now, updatedAt: now };
     store.drafts.push(draft);
     return draft;
+  });
+}
+
+export async function copyStudioSourceToDraft(id: string): Promise<StudioDraft> {
+  const source = (await getStudioSnapshot()).sources.find((item) => item.id === id);
+  if (!source || source.id.startsWith('pending:')) throw new Error('복사할 자료를 찾을 수 없습니다.');
+  return createStudioDraft({
+    title: source.title.slice(0, MAX_TITLE_CHARS), text: source.text,
+    references: [{
+      sourceId: source.id, title: source.title.slice(0, MAX_TITLE_CHARS).trim(), kind: source.kind,
+      originLabel: source.originLabel.slice(0, 200).trim(), sourceUpdatedAt: source.sourceUpdatedAt,
+      excerpt: makeStudioExcerpt(source.text), includeInRequest: false,
+    }],
   });
 }
 
@@ -613,6 +634,7 @@ export async function saveStudioDraft(input: {
     const index = store.drafts.findIndex((draft) => draft.id === input.id);
     if (index < 0) throw new Error('초안을 찾을 수 없습니다.');
     const previous = store.drafts[index];
+    if (previous.trashedAt) throw new Error('휴지통의 초안을 먼저 복원해 주세요.');
     if (previous.revision !== input.expectedRevision) throw new Error('초안이 다른 변경으로 갱신되었습니다. 다시 불러온 뒤 저장해 주세요.');
     const next: StudioDraft = {
       ...previous, title: input.title.trim() || '제목 없는 초안', text: input.text,
@@ -623,10 +645,21 @@ export async function saveStudioDraft(input: {
   });
 }
 
-export async function deleteStudioDraft(id: string): Promise<void> {
+export async function listTrashedStudioDrafts(): Promise<StudioDraft[]> {
+  await writeQueue;
+  return (await readStore()).drafts.filter((draft) => draft.trashedAt);
+}
+
+export async function setStudioDraftTrashed(id: string, trashed: boolean, expectedRevision?: number): Promise<void> {
   await mutateStore((store) => {
-    const index = store.drafts.findIndex((draft) => draft.id === id);
-    if (index < 0) throw new Error('초안을 찾을 수 없습니다.');
-    store.drafts.splice(index, 1);
+    const draft = store.drafts.find((item) => item.id === id);
+    if (!draft) throw new Error('초안을 찾을 수 없습니다.');
+    if (Boolean(draft.trashedAt) === trashed) return;
+    if (trashed && expectedRevision !== undefined && draft.revision !== expectedRevision) {
+      throw new Error('초안이 갱신되었습니다. 다시 불러온 뒤 휴지통에 넣어 주세요.');
+    }
+    if (!trashed && store.drafts.filter((item) => !item.trashedAt).length >= MAX_DRAFTS) throw new Error('활성 초안 보관 한도를 넘었습니다.');
+    if (trashed) draft.trashedAt = new Date().toISOString();
+    else delete draft.trashedAt;
   });
 }

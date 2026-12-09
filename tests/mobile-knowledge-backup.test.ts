@@ -42,6 +42,11 @@ test.each([1, 2])('restores complete Knowledge records into an empty Library fro
     bodyMarkdown: `${topic.bodyMarkdown}\n\n수정 이력도 복구합니다.`,
   });
   await store.trashKnowledgeTopicRevision(topic.id, 1);
+  const trashedNote = await store.captureKnowledgeNote('휴지통에 넣어 둔 별도 합성 원본');
+  await store.setKnowledgeNoteTrashed(trashedNote.id, true);
+  const studio = await import('@/lib/sources-studio');
+  const trashedDraft = await studio.createStudioDraft({ text: '휴지통에 넣어 둔 합성 초안' });
+  await studio.setStudioDraftTrashed(trashedDraft.id, true, trashedDraft.revision);
   const original = await readFile(path.join(source, '.annot', 'knowledge-store.json'));
   const trash = await readFile(path.join(source, '.annot', 'knowledge-revision-trash.json'));
   await mkdir(config, { recursive: true });
@@ -74,5 +79,13 @@ test.each([1, 2])('restores complete Knowledge records into an empty Library fro
   const restoredTrash = await (await import('@/lib/knowledge-store')).getKnowledgeRevisionTrash();
   expect(restoredTrash.items[0].revision.revision).toBe(1);
   expect(restored.topics[0].sourceNoteIds).toContain(note.id);
+  const restoredStore = await import('@/lib/knowledge-store');
+  expect(await restoredStore.getKnowledgeNote(trashedNote.id)).toBeNull();
+  await restoredStore.setKnowledgeNoteTrashed(trashedNote.id, false);
+  expect((await restoredStore.getKnowledgeNote(trashedNote.id))?.rawText).toBe(trashedNote.rawText);
+  const restoredStudio = await import('@/lib/sources-studio');
+  expect((await restoredStudio.listTrashedStudioDrafts())[0]).toMatchObject(trashedDraft);
+  await restoredStudio.setStudioDraftTrashed(trashedDraft.id, false);
+  expect((await restoredStudio.readStudioSearchInputs()).drafts).toEqual([trashedDraft]);
   expect(await readFile(path.join(source, '.annot', 'knowledge-store.json'))).toEqual(original);
 });

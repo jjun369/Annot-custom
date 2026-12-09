@@ -1,5 +1,11 @@
 # Current state
 
+Sources and Knowledge share one note identity. The record trash hides that note from both active lists and local search. Existing links to a trashed note or draft offer restoration of the same record. Restoration reuses the note ID, review state and attachments, or the draft's saved text and reference snapshots. A reader can copy a source note into a new Studio draft or save a finished inbox note directly as a Knowledge topic.
+
+The Knowledge inbox opens a Markdown preview when the clipboard contains Markdown. Saved notes with Markdown syntax or a Markdown filename render in Markdown by default and offer a source toggle. The original text remains available for editing and processing.
+
+Knowledge processing uses the Codex CLI over ChatGPT OAuth. Automatic mode selects the first model in the account catalog's recommendation order. A manual selection is saved with the Library preferences and revalidated before each request. If the account removes that selection, the author chooses a model again. Automatic mode can try one other catalog model within the same timeout if its first model is rejected.
+
 ## Windows Tauri release
 
 Tauri packages the Next.js server in a bundled x64 Node.js runtime and uses WebView2. It keeps the existing preview Library, PDF.js text indexing, local database and backup formats. Windows preview verification covered installation, restore from the previous build, PDF text indexing, PDF and Excel comparison, opening cited sources, and Studio citation replacement. A live Codex request returned a verified quote from an approved synthetic PDF excerpt. The Windows release uses manual upgrade from Electron, in-app release checks, and system-browser web AI handoff. See [the release decision](./decisions/0030-tauri-windows-release.md).
@@ -128,7 +134,7 @@ Mobile Knowledge final verification (2026-09-08): docs check, ESLint, TypeScript
 
 - Mobile Knowledge follow-up (2026-09-08): Settings supports explicit standalone topic/note selections and knowledge-only mobile PDFs. Selected content remains distinct from portable recovery backups; no schema or backup-format change. Synthetic five-page phone-width PDF visual QA passed (Korean, full final marker, no unselected-note leakage). Browser Settings interaction and real-phone offline behaviour remain unverified; the browser QA connection did not complete. The existing installer was not refreshed.
 
-- App version: 0.10.0
+- App version: 0.10.1
 - Status: PageDock 0.10.0 includes the local Library Evidence comparison and Studio citation review follow-up described above.
 - Codex transport: standalone CLI remains preferred; OpenCodex desktop-app installations with a protected internal binary fall back to the existing ChatGPT OAuth account transport. Settings validation uses the authenticated model catalog without consuming a Codex turn, and account fallback chat reuses only the latest bounded persisted conversation messages.
 - Release baseline: PageDock 0.10.0 is an unsigned local Windows build.

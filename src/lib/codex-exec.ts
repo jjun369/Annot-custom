@@ -96,6 +96,13 @@ interface ParsedEvent {
     }>;
   };
   message?: string;
+  error?: { message?: string };
+}
+
+export class CodexModelUnavailableError extends Error {
+  constructor(readonly model: string) {
+    super(`현재 Codex 계정에서 ${model} 모델을 사용할 수 없습니다.`);
+  }
 }
 
 let resolvedCodexExecutablePromise: Promise<ResolvedCommand> | null = null;
@@ -601,11 +608,11 @@ export async function runCodexStructured<T>(
   input: StructuredCodexInput,
   options: StructuredCodexOptions = {},
 ): Promise<T> {
-  if (options.signal?.aborted) {
-    const error = new Error('사용자가 AI 정리를 취소했습니다.');
-    error.name = 'AbortError';
-    throw error;
-  }
+  const abortError = () => {
+    if (options.signal?.reason instanceof Error && options.signal.reason.name === 'TimeoutError') return options.signal.reason;
+    return Object.assign(new Error('사용자가 AI 정리를 취소했습니다.'), { name: 'AbortError' });
+  };
+  if (options.signal?.aborted) throw abortError();
   const codexExecutable = await getResolvedCodexExecutable();
   const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'pagedock-codex-'));
   const schemaPath = path.join(temporaryDirectory, `${randomUUID()}.schema.json`);
@@ -613,7 +620,10 @@ export async function runCodexStructured<T>(
   await fs.writeFile(schemaPath, JSON.stringify(input.schema), 'utf8');
   const args = [
     ...codexExecutable.argsPrefix,
+    '--ask-for-approval',
+    'never',
     'exec',
+    '--json',
     '--ephemeral',
     '--skip-git-repo-check',
     '--sandbox',
@@ -630,15 +640,16 @@ export async function runCodexStructured<T>(
     args.push('-c', `model_reasoning_effort="${input.reasoningEffort}"`);
   }
   if (input.imagePaths?.length) args.push('--image', ...input.imagePaths);
-  args.push(input.prompt);
+  args.push('--', '-');
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(codexExecutable.command, args, {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
         env: process.env,
         windowsHide: true,
       });
-      let stderr = '';
+      let outputTail = '';
+      let diagnosticsTail = '';
       let stopError: Error | null = null;
       let settled = false;
       const finish = (error?: Error) => {
@@ -654,11 +665,7 @@ export async function runCodexStructured<T>(
         stopError = error;
         if (!child.kill()) finish(error);
       };
-      const abort = () => {
-        const error = new Error('사용자가 AI 정리를 취소했습니다.');
-        error.name = 'AbortError';
-        stop(error);
-      };
+      const abort = () => stop(abortError());
       const timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 0;
       const timer = timeoutMs > 0 ? setTimeout(() => {
         const error = new Error(`AI 정리가 ${Math.ceil(timeoutMs / 60_000)}분 제한시간을 넘겨 중지되었습니다.`);
@@ -667,16 +674,39 @@ export async function runCodexStructured<T>(
       }, timeoutMs) : null;
       options.signal?.addEventListener('abort', abort, { once: true });
       if (options.signal?.aborted) abort();
-      child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => { outputTail = (outputTail + chunk).slice(-65_536); });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { diagnosticsTail = (diagnosticsTail + chunk).slice(-8_192); });
+      child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') stop(new Error('Codex에 요청을 전달하지 못했습니다.'));
+      });
       child.on('error', (error) => finish(stopError ?? describeCodexSpawnError(error)));
       child.on('close', (code) => {
         if (stopError) finish(stopError);
         else if (code === 0) finish();
-        else finish(new Error(stderr.trim() || `codex structured exec failed with exit code ${code}`));
+        else {
+          const diagnostics = outputTail.split('\n').flatMap((line) => {
+            try {
+              const event = JSON.parse(line) as ParsedEvent;
+              if (event.type === 'turn.failed') return [event.error?.message ?? ''];
+              if (event.type === 'error') return [event.message ?? ''];
+              if (event.type === 'item.completed' && event.item?.type === 'error') return [event.item.message ?? ''];
+            } catch { /* Ignore incomplete or non-event lines. */ }
+            return [];
+          });
+          diagnostics.push(...diagnosticsTail.split('\n').filter((line) => /^\s*error:/i.test(line)));
+          const unsupported = diagnostics.map((line) => /['"]([\w.-]+)['"] model is not supported when using Codex with a ChatGPT account/i.exec(line)?.[1]).find(Boolean);
+          const missing = input.model && diagnostics.some((line) => /\bmodel_not_found\b|\bmodel_not_supported\b/i.test(line)) ? input.model : undefined;
+          const model = unsupported ?? missing;
+          finish(model ? new CodexModelUnavailableError(model) : new Error(`Codex 정리 요청이 실패했습니다. 다시 시도해 주세요. (종료 코드 ${code ?? '없음'})`));
+        }
       });
+      if (!stopError) child.stdin.end(input.prompt, 'utf8');
     });
-    const raw = await fs.readFile(outputPath, 'utf8');
-    return JSON.parse(raw) as T;
+    try {
+      return JSON.parse(await fs.readFile(outputPath, 'utf8')) as T;
+    } catch {
+      throw new Error('Codex가 정리 결과를 반환하지 못했습니다. 다시 시도해 주세요.');
+    }
   } finally {
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
   }

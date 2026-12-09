@@ -1,5 +1,9 @@
 # Roadmap
 
+- Collect daily-use feedback on compact note lists, linked copies into Studio, and reopening records restored from trash.
+
+- Collect feedback on Knowledge Markdown paste, source previews, processing, and model selection from the signed-in Codex account catalog.
+
 - PageDock 0.10.0 adopts Tauri as the Windows x64 installer. Collect feedback from daily use on Library migration and the web AI browser handoff.
 - A signed in-place updater requires a maintained signing key and signed release feed.
 - PageDock 0.10.0 adds Studio citation comparison and replacement, plus local PDF/Excel evidence comparison and selected-row handoff to Studio.

@@ -1,4 +1,6 @@
-import { runCodexStructured } from '@/lib/codex-exec';
+import { CodexModelUnavailableError, runCodexStructured, type StructuredCodexInput } from '@/lib/codex-exec';
+import { AUTO_MODEL_ID } from '@/lib/ai-providers/model-policy';
+import { modelReselectionRequired, resolveKnowledgeModel } from '@/lib/knowledge-models';
 import type { KnowledgeNote, KnowledgeProposal, KnowledgeTopic } from '@/lib/knowledge-store';
 
 export interface KnowledgeAnalysis {
@@ -100,12 +102,14 @@ export function buildKnowledgeCandidateContext(topics: KnowledgeTopic[]): Knowle
 export async function analyzeKnowledgeNote(
   note: KnowledgeNote,
   candidateTopics: KnowledgeTopic[],
-  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+  options: { signal?: AbortSignal; timeoutMs?: number; modelChoice?: string } = {},
 ): Promise<KnowledgeAnalysis> {
+  const choice = options.modelChoice ?? AUTO_MODEL_ID;
+  const timeout = options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined;
+  const signal = timeout && options.signal ? AbortSignal.any([timeout, options.signal]) : timeout ?? options.signal;
   const allowedIds = new Set(candidateTopics.map((topic) => topic.id));
   const context = buildKnowledgeCandidateContext(candidateTopics);
-  const result = await runCodexStructured<Omit<KnowledgeAnalysis, 'contextWarnings'>>({
-    reasoningEffort: 'medium',
+  const input: StructuredCodexInput = {
     schema: KNOWLEDGE_SCHEMA,
     prompt: `당신은 개인 기술 위키의 신중한 편집자다. 새 메모와 제공된 후보 문서만 비교해 변경안을 작성하라.
 
@@ -133,7 +137,22 @@ ${note.rawText}
 <candidate_topics>
 ${context.text}
 </candidate_topics>`,
-  }, options);
+  };
+  type Result = Omit<KnowledgeAnalysis, 'contextWarnings'>;
+  const run = (model: Awaited<ReturnType<typeof resolveKnowledgeModel>>) => runCodexStructured<Result>({
+    ...input,
+    model: model.id,
+    reasoningEffort: model.supported_reasoning_levels.some(({ effort }) => effort === 'medium') ? 'medium' : undefined,
+  }, { signal });
+  const model = await resolveKnowledgeModel(choice, signal);
+  let result: Result;
+  try {
+    result = await run(model);
+  } catch (error) {
+    if (!(error instanceof CodexModelUnavailableError)) throw error;
+    if (choice !== AUTO_MODEL_ID) throw modelReselectionRequired();
+    result = await run(await resolveKnowledgeModel(choice, signal, model.id));
+  }
 
   for (const proposal of result.proposals) {
     proposal.topicId = proposal.topicId.trim();

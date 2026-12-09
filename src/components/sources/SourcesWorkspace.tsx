@@ -9,6 +9,10 @@ import { ConceptSynthesisDialog } from '@/components/sources/ConceptSynthesisDia
 import { buildKnowledgeSourceReaderUrl } from '@/lib/knowledge-retrieval';
 import { sourceOriginForDisplay } from '@/lib/record-display';
 import { shouldCloseStudioEscape, SOURCE_KINDS } from '@/lib/sources-studio-shared';
+import { NoteRecordActions } from '@/components/common/NoteRecordActions';
+import { RecordTrashButton, TrashedRecordNotice } from '@/components/common/RecordTrash';
+import { KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';
+import { recordPreview } from '@/lib/knowledge-markdown';
 import type { StudioSource, StudioSourceKind } from '@/lib/sources-studio';
 import type { TreeNode } from '@/types';
 
@@ -158,6 +162,7 @@ export function SourcesWorkspace() {
       initialSourceRead.current = true;
       setSelectedId((previous) => {
         const preferred = requested ?? previous;
+        if (preferred.startsWith('knowledge:')) return preferred;
         return (data.sources ?? []).some((source) => source.id === preferred) ? preferred : data.sources?.[0]?.id ?? '';
       });
       setLoadError('');
@@ -187,7 +192,8 @@ export function SourcesWorkspace() {
       return `${source.title}\n${source.text}\n${source.tags.join(' ')}\n${source.originLabel}`.normalize('NFKC').toLowerCase().includes(needle);
     });
   }, [sources, query, kindFilter, tagFilter]);
-  const selected = sources.find((source) => source.id === selectedId) ?? filtered[0] ?? null;
+  const linkedNoteId = selectedId.startsWith('knowledge:') ? selectedId.slice('knowledge:'.length) : '';
+  const selected = sources.find((source) => source.id === selectedId) ?? (linkedNoteId ? null : filtered[0]) ?? null;
   const tags = useMemo(() => [...new Set(sources.flatMap((source) => source.tags))].sort((a, b) => a.localeCompare(b, 'ko')), [sources]);
   const kindCounts = useMemo(() => SOURCE_KINDS.map((kind) => ({ kind, count: sources.filter((source) => source.kind === kind).length })), [sources]);
 
@@ -223,6 +229,7 @@ export function SourcesWorkspace() {
       <div className="mb-3 flex items-center justify-between border-b border-outline-variant/20 px-1">
         <nav aria-label="자료함 메뉴" className="flex items-center gap-4"><span className="pb-2 text-[11px] text-on-surface-variant">수집한 자료와 내 기록</span><Link href="/research" className="px-1 pb-2 text-xs font-medium text-on-surface-variant hover:text-on-surface">리서치 검색·프로젝트</Link></nav>
         <div className="flex items-center gap-2">
+          <RecordTrashButton onRestore={refresh} />
           <button type="button" aria-controls="sources-filter-rail" aria-expanded={!filterRailCollapsed} onClick={() => setFilterRailCollapsed((value) => !value)} className="hidden rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container xl:inline-flex">{filterRailCollapsed ? '필터 펼치기' : '필터 접기'}</button>
         </div>
       </div>
@@ -253,7 +260,7 @@ export function SourcesWorkspace() {
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {filtered.map((source) => <button key={source.id} type="button" onClick={() => setSelectedId(source.id)} className={`mb-1 block w-full rounded-lg border px-3 py-2.5 text-left ${source.id === selected?.id ? 'border-primary/25 bg-primary-container/70' : 'border-transparent hover:bg-surface-container-low'}`}>
               <span className="flex items-center justify-between gap-2"><span className="truncate text-xs font-semibold text-on-surface">{source.title || '제목 없음'}</span><span className="shrink-0 text-[9px] text-outline">{KIND_LABELS[source.kind]}</span></span>
-              <span className="mt-1 line-clamp-2 block text-[10px] leading-4 text-on-surface-variant">{source.text || '본문 미리보기 없음'}</span>
+              <span className="mt-1 line-clamp-2 block text-[10px] leading-4 text-on-surface-variant">{recordPreview(source.text) || '본문 미리보기 없음'}</span>
               <span className="mt-1.5 flex flex-wrap gap-1">{source.tags.slice(0, 3).map((tag) => <span key={tag} className="rounded bg-surface-container px-1.5 py-0.5 text-[9px] text-on-surface-variant">{tag}</span>)}</span>
             </button>)}
             {!filtered.length && !loadError && <div className="p-6 text-center"><FilePlus2 size={22} className="mx-auto text-outline" /><p className="mt-2 text-xs font-semibold text-on-surface">{sources.length ? '검색 결과가 없습니다.' : '아직 자료가 없습니다.'}</p><p className="mt-1 text-[10px] leading-4 text-on-surface-variant">PDF 없이 개인 메모를 저장하거나 웹에서 직접 복사한 텍스트를 클립으로 붙여 넣으세요.</p><button type="button" onClick={() => setDialog('memo')} className="mt-3 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">+ 새 메모</button></div>}
@@ -273,9 +280,14 @@ export function SourcesWorkspace() {
               <div className="mt-4 flex flex-wrap gap-1.5">{selected.tags.map((tag) => <button key={tag} type="button" onClick={() => setTagFilter(tag)} className="rounded-full bg-surface-container px-2.5 py-1 text-[10px] text-on-surface-variant">#{tag}</button>)}</div>
               {selected.url && <a href={selected.url} target="_blank" rel="noreferrer" className="mt-3 inline-flex max-w-full items-center gap-1 break-all text-[11px] text-primary hover:underline"><ExternalLink size={12} />{selected.url}</a>}
               {selected.ownsText && selected.text !== selected.originalText && <p className="mt-4 rounded-lg bg-tertiary-container/50 px-3 py-2 text-[10px] leading-4 text-on-surface-variant">아래는 사용자가 편집한 버전입니다. 캡처 당시 원문은 별도 탭에 보존되어 있습니다.</p>}
-              <SourceText text={selected.text} original={selected.originalText} ownsText={selected.ownsText} />
+              {selected.origin === 'knowledge' && !selected.id.startsWith('pending:') && <>
+                <Link href={`/knowledge?note=${encodeURIComponent(selected.recordId)}`} className="mt-3 inline-block text-xs font-semibold text-primary underline">지식 노트에서 보기</Link>
+                <NoteRecordActions key={selected.id} id={selected.recordId} onTrash={refresh} />
+              </>}
+              <SourceText key={selected.id} text={selected.text} original={selected.originalText} ownsText={selected.ownsText} />
             </div>
-          </> : <div className="flex h-full flex-col items-center justify-center text-center text-on-surface-variant"><FolderOpen size={28} /><p className="mt-2 text-sm font-semibold">자료를 선택해 주세요</p><p className="mt-1 text-xs">새 메모는 PDF 없이도 만들 수 있습니다.</p></div>}
+          </> : linkedNoteId && !loadError ? <TrashedRecordNotice key={linkedNoteId} id={linkedNoteId} kind="note" onRestore={refresh} />
+            : <div className="flex h-full flex-col items-center justify-center text-center text-on-surface-variant"><FolderOpen size={28} /><p className="mt-2 text-sm font-semibold">자료를 선택해 주세요</p><p className="mt-1 text-xs">새 메모는 PDF 없이도 만들 수 있습니다.</p></div>}
         </section>
       </div>
     </div>
@@ -292,6 +304,6 @@ function SourceText({ text, original, ownsText }: { text: string; original: stri
       <button type="button" role="tab" aria-selected={!showOriginal} onClick={() => setShowOriginal(false)} className={`rounded-lg px-3 py-1.5 text-[10px] font-semibold ${!showOriginal ? 'bg-primary-container text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}>편집본</button>
       <button type="button" role="tab" aria-selected={showOriginal} onClick={() => setShowOriginal(true)} className={`rounded-lg px-3 py-1.5 text-[10px] font-semibold ${showOriginal ? 'bg-primary-container text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}>캡처 원문</button>
     </div>}
-    <article className="selectable-text mt-4 min-h-24 whitespace-pre-wrap break-words rounded-xl bg-surface-container-low p-3.5 text-[13px] leading-6 text-on-surface">{displayed || '저장된 본문이 없습니다.'}</article>
+    <article className="selectable-text mt-4 min-h-24 rounded-xl bg-surface-container-low p-3.5"><KnowledgeNoteText key={String(showOriginal)} text={displayed || '저장된 본문이 없습니다.'} /></article>
   </>;
 }

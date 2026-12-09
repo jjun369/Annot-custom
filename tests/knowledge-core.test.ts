@@ -32,6 +32,19 @@ async function createDockerTopic(): Promise<{ noteId: string; topicId: string }>
 }
 
 describe('knowledge store v2', () => {
+  test('publishes a finished note verbatim and preserves the same source while it is in trash', async () => {
+    const note = await store.captureKnowledgeNote('# 합성 완성본\n\n- 검토한 본문');
+    const topic = await store.publishFinishedKnowledgeNote(note.id);
+    expect(topic).toMatchObject({ bodyMarkdown: note.rawText, sourceNoteIds: [note.id] });
+    expect((await store.publishFinishedKnowledgeNote(note.id)).id).toBe(topic.id);
+    await store.setKnowledgeNoteTrashed(note.id, true);
+    const snapshot = await store.getKnowledgeSnapshot();
+    expect(snapshot.notes.some((item) => item.id === note.id)).toBe(false);
+    expect(snapshot.topics.find((item) => item.id === topic.id)?.sourceNoteIds).toEqual([note.id]);
+    expect((await store.captureKnowledgeNotes([{ text: note.rawText }])).duplicates[0]).toMatchObject({ existingNoteId: note.id, trashed: true });
+    await store.setKnowledgeNoteTrashed(note.id, false);
+    expect(await store.getKnowledgeNote(note.id)).toMatchObject({ status: 'integrated', rawText: note.rawText });
+  });
   test('preserves source provenance and creates revision history', async () => {
     const { noteId, topicId } = await createDockerTopic();
     const snapshot = await store.getKnowledgeSnapshot();

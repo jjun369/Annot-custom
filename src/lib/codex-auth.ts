@@ -467,7 +467,7 @@ async function detectInstalledCodexVersion(): Promise<string | null> {
   return detectedCodexVersionPromise;
 }
 
-export async function fetchCodexModels() {
+export async function fetchCodexModels(signal?: AbortSignal) {
   const session = await getCodexSession();
   if (!session) return null;
 
@@ -477,7 +477,7 @@ export async function fetchCodexModels() {
     : '';
   const response = await fetch(
     `${CHATGPT_CODEX_BASE_URL}/models${query}`,
-    { headers: buildCodexHeaders(session), cache: 'no-store' },
+    { headers: buildCodexHeaders(session), cache: 'no-store', signal },
   );
 
   if (!response.ok) {

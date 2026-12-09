@@ -9,6 +9,7 @@ import rehypeKatex from 'rehype-katex';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { InfoHint } from '@/components/common/InfoHint';
+import { RecordTrashButton, TrashedRecordNotice, updateRecordTrash } from '@/components/common/RecordTrash';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { buildKnowledgeSourceReaderUrl } from '@/lib/knowledge-retrieval';
 import { diffKnowledgeLines } from '@/lib/knowledge-diff';
@@ -164,6 +165,7 @@ export function StudioWorkspace() {
   const [baseDraft, setBaseDraft] = useState<StudioDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [missingDraftId, setMissingDraftId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draftSaving, setDraftSaving] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -212,14 +214,15 @@ export function StudioWorkspace() {
     return next;
   }, []);
 
-  const installDraft = useCallback((draft: StudioDraft) => {
+  const installDraft = useCallback((draft: StudioDraft | null, keepUrl = false) => {
     editEpoch.current += 1;
     proposalEpoch.current += 1;
-    setActiveId(draft.id);
+    setMissingDraftId(null);
+    setActiveId(draft?.id ?? '');
     setBaseDraft(draft);
-    setTitle(draft.title);
-    setText(draft.text);
-    setReferences(draft.references);
+    setTitle(draft?.title ?? '');
+    setText(draft?.text ?? '');
+    setReferences(draft?.references ?? []);
     setProposal(null);
     setProposalSelection(undefined);
     setMarkdownPreview(false);
@@ -227,8 +230,10 @@ export function StudioWorkspace() {
     setProposalMessage('');
     setRecoveryAvailable(false);
     setRecoveryRecord(null);
+    if (keepUrl) return;
     const url = new URL(window.location.href);
-    url.searchParams.set('draft', draft.id);
+    if (draft) url.searchParams.set('draft', draft.id);
+    else url.searchParams.delete('draft');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
 
@@ -246,7 +251,15 @@ export function StudioWorkspace() {
       if (requestId !== loadEpoch.current) return;
       setData({ drafts: next.drafts ?? [], sources: next.sources ?? [], warnings: next.warnings ?? [] });
       if (tree) setRoot(tree);
+      const params = new URLSearchParams(window.location.search);
+      const requestedDraft = params.get('draft');
+      const requestedSource = params.get('source');
       let drafts = next.drafts ?? [];
+      if (requestedDraft && !resolveStudioDraft(drafts, requestedDraft)) {
+        installDraft(null, true);
+        setMissingDraftId(requestedDraft);
+        return;
+      }
       if (!drafts.length) {
         const created = await fetch('/api/sources-studio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'draft' }) });
         const result = await readJson(created);
@@ -255,9 +268,7 @@ export function StudioWorkspace() {
         setData((current) => ({ ...current, drafts }));
       }
       if (requestId !== loadEpoch.current) return;
-      const params = new URLSearchParams(window.location.search);
-      const requestedSource = params.get('source');
-      const draft = resolveStudioDraft(drafts, params.get('draft'));
+      const draft = resolveStudioDraft(drafts, requestedDraft);
       if (!draft) throw new Error('개인 초안을 찾지 못했습니다.');
       installDraft(draft);
       if (requestedSource && !initialSourceHandled.current) {
@@ -385,6 +396,25 @@ export function StudioWorkspace() {
     const draft = data.drafts.find((item) => item.id === id);
     if (draft) installDraft(draft);
   };
+
+  async function trashDraft() {
+    if (!baseDraft || busy || loading) return;
+    if (!window.confirm(dirty ? '편집 중인 내용을 저장하고 초안을 휴지통으로 옮길까요?' : '이 초안을 휴지통으로 옮길까요?')) return;
+    const draft = dirty ? await saveDraft() : baseDraft;
+    if (!draft) return;
+    setBusy(true);
+    try {
+      await updateRecordTrash({ id: draft.id, kind: 'draft', action: 'trash', revision: draft.revision });
+      const remaining = data.drafts.filter((item) => item.id !== draft.id);
+      setData((current) => ({ ...current, drafts: current.drafts.filter((item) => item.id !== draft.id) }));
+      installDraft(remaining[0] ?? null);
+      setProposalMessage('초안을 기록 휴지통으로 옮겼습니다.');
+    } catch (error) {
+      setProposalMessage(error instanceof Error ? error.message : '초안을 휴지통에 넣지 못했습니다.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const openPreview = async (selectionOnly = false) => {
     if (!baseDraft) return;
@@ -552,19 +582,25 @@ export function StudioWorkspace() {
   const refLimitReached = includedCount >= MAX_REQUEST_REFS;
 
   return <div className="flex h-dvh min-h-[620px] flex-col bg-surface">
-    <AppHeader active="studio" />
+    <AppHeader active="studio" actions={<RecordTrashButton onRestore={async () => {
+      if (missingDraftId) return load();
+      const next = await refresh();
+      if (!baseDraft && next.drafts[0]) installDraft(next.drafts[0]);
+    }} />} />
     <div className="mx-auto flex w-full max-w-[1800px] min-h-0 flex-1 flex-col px-3 py-3 sm:px-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest px-4 py-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-1.5"><span className="inline-flex rounded-full bg-tertiary-container px-2.5 py-1 text-[12px] font-semibold text-on-surface">개인 초안 · 검토 전 · 문헌 근거 아님</span><InfoHint label="개인 초안 안내" text="이 글은 이 기기에 저장하는 작업 초안입니다. 지식 위키에 따로 검토를 요청하기 전까지는 게시되지 않습니다." /></p><label className="sr-only" htmlFor="studio-title">초안 제목</label><input id="studio-title" value={title} disabled={!baseDraft || loading} maxLength={300} onChange={(event) => { setTitle(event.target.value); editEpoch.current += 1; setUndoContent(null); }} className="mt-0.5 w-full truncate bg-transparent text-base font-bold text-on-surface outline-none disabled:opacity-60" placeholder={loading ? '초안을 불러오는 중…' : '초안 제목'} /></div>
           <label className="flex min-w-40 max-w-56 items-center gap-1.5 rounded-lg border border-outline-variant/25 px-2.5 py-2"><Search size={13} className="shrink-0 text-outline" /><input value={draftQuery} disabled={!baseDraft || loading} onChange={(event) => setDraftQuery(event.target.value)} aria-label="저장된 개인 초안 검색" placeholder="초안·본문·출처 찾기" className="min-w-0 flex-1 bg-transparent text-[10px] outline-none disabled:opacity-60" /></label>
-          <select value={activeId} onChange={(event) => void selectDraft(event.target.value)} disabled={!baseDraft || loading} aria-label="초안 선택" className="max-w-48 rounded-lg border border-outline-variant/25 bg-surface-container-low px-2 py-2 text-[10px] font-semibold disabled:opacity-60 2xl:hidden">
-            {!visibleDrafts.some((draft) => draft.id === activeId) && <option value={activeId} disabled>현재 초안 · 검색 결과 밖</option>}
+          <select value={activeId} onChange={(event) => void selectDraft(event.target.value)} disabled={!data.drafts.length || loading || busy} aria-label="초안 선택" className="max-w-48 rounded-lg border border-outline-variant/25 bg-surface-container-low px-2 py-2 text-[10px] font-semibold disabled:opacity-60 2xl:hidden">
+            {!visibleDrafts.some((draft) => draft.id === activeId) && <option value={activeId} disabled>{activeId ? '현재 초안 · 검색 결과 밖' : '다른 초안 선택'}</option>}
             {visibleDrafts.map((draft) => <option key={draft.id} value={draft.id}>{draft.title || '제목 없는 초안'} · 개인 초안</option>)}
           </select>
           <span role="status" className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${dirty ? 'bg-tertiary-container text-on-surface' : 'bg-surface-container text-on-surface-variant'}`}>{loading && !baseDraft ? '불러오는 중…' : loadError && !baseDraft ? '불러오지 못함' : draftSaving ? '저장 중…' : dirty ? '저장되지 않은 변경' : '저장됨'}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {!baseDraft && !loading && <button type="button" onClick={() => void createDraft()} disabled={busy} className="rounded-lg bg-primary-container px-3 py-2 text-xs font-semibold text-primary">새 초안</button>}
+          {baseDraft && <button type="button" onClick={() => void trashDraft()} disabled={busy || loading} className="rounded-lg border border-outline-variant/25 px-2.5 py-2 text-xs font-semibold hover:bg-surface-container disabled:opacity-45">휴지통으로</button>}
           <button type="button" onClick={() => void saveDraft()} disabled={busy || loading || !baseDraft || !dirty} className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-xs font-bold text-on-primary disabled:opacity-45"><ArrowDownToLine size={14} />{draftSaving ? '저장 중…' : '초안 저장'}</button>
           {undoContent !== null && <button type="button" onClick={undoProposal} className="flex h-9 items-center gap-1 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold"><Undo2 size={13} />적용 취소</button>}
           <button type="button" onClick={() => setPublishOpen(true)} disabled={busy || loading || !baseDraft} className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-3 text-xs font-semibold text-on-surface-variant hover:bg-surface-container disabled:opacity-50" title="개인 초안을 별도의 검토함에 보냅니다. 위키에는 바로 게시되지 않습니다."><BookOpen size={14} />검토함으로 보내기</button>
@@ -572,6 +608,7 @@ export function StudioWorkspace() {
       </div>
 
       {loading && !baseDraft && <p role="status" aria-live="polite" className="mb-3 rounded-lg bg-surface-container-low px-3 py-2 text-xs text-on-surface-variant">초안을 불러오는 중입니다. 완료될 때까지 편집과 요청 작업은 잠겨 있습니다.</p>}
+      {missingDraftId && <div className="mb-3"><TrashedRecordNotice key={missingDraftId} id={missingDraftId} kind="draft" onRestore={load} /></div>}
       {loadError && <div role="alert" className="mb-3 rounded-lg bg-error-container px-3 py-2 text-xs text-on-error-container">{loadError}<button type="button" onClick={() => void load()} disabled={loading} className="ml-2 underline disabled:opacity-50">{loading ? '다시 불러오는 중…' : '다시 불러오기'}</button></div>}
       {data.warnings.map((warning) => <p key={warning} className="mb-2 rounded-lg bg-tertiary-container/50 px-3 py-2 text-[10px] text-on-surface-variant">{warning}</p>)}
       {recoveryAvailable && <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary-container/50 px-3 py-2"><p className="text-[11px] text-on-surface">저장 전 편집본이 이 장치의 브라우저 복구 사본에 있습니다. 복구 사본은 다른 PC로 이동하지 않습니다.</p><div className="flex gap-1.5"><button type="button" onClick={restoreRecovery} className="rounded-lg bg-primary px-2.5 py-1.5 text-[10px] font-bold text-on-primary">복구</button><button type="button" onClick={discardRecovery} className="rounded-lg px-2.5 py-1.5 text-[10px] hover:bg-surface-container">버리기</button></div></div>}
@@ -580,7 +617,7 @@ export function StudioWorkspace() {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[190px_minmax(0,1fr)_360px]">
         <aside className={`hidden min-h-0 overflow-y-auto rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-2 2xl:block ${draftListCollapsed ? '2xl:w-14' : ''}`}>
           <div className="flex items-center justify-between px-2 py-1"><span className={`text-[10px] font-bold uppercase tracking-wide text-outline ${draftListCollapsed ? 'hidden' : ''}`}>초안</span><button type="button" onClick={() => setDraftListCollapsed((value) => !value)} className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container" aria-label={draftListCollapsed ? '초안 목록 펼치기' : '초안 목록 접기'}>{draftListCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button></div>
-          {!draftListCollapsed && <><button type="button" onClick={() => void createDraft()} disabled={busy || loading || !baseDraft} className="mb-2 flex w-full items-center justify-center gap-1 rounded-lg bg-primary-container px-2 py-2 text-[11px] font-bold text-primary disabled:opacity-50"><Plus size={13} />새 초안</button>{visibleDrafts.map((draft) => <button key={draft.id} type="button" onClick={() => void selectDraft(draft.id)} disabled={loading || !baseDraft} className={`mb-1 block w-full rounded-lg px-2.5 py-2 text-left disabled:opacity-50 ${draft.id === activeId ? 'bg-primary-container text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}><span className="block truncate text-[12px] font-semibold">{draft.title || '제목 없는 초안'}</span><span className="mt-0.5 block text-[11px] text-on-surface-variant">개인 초안 · 참고 자료 {draft.references.length}개 · {new Date(draft.updatedAt).toLocaleDateString()}</span></button>)}{draftQuery.trim() && !visibleDrafts.length && <p className="px-2 py-3 text-[11px] text-on-surface-variant">제목·본문·출처에서 일치하는 초안이 없습니다.</p>}</>}
+          {!draftListCollapsed && <><button type="button" onClick={() => void createDraft()} disabled={busy || loading || !baseDraft} className="mb-2 flex w-full items-center justify-center gap-1 rounded-lg bg-primary-container px-2 py-2 text-[11px] font-bold text-primary disabled:opacity-50"><Plus size={13} />새 초안</button>{visibleDrafts.map((draft) => <button key={draft.id} type="button" onClick={() => void selectDraft(draft.id)} disabled={loading || busy} className={`mb-1 block w-full rounded-lg px-2.5 py-2 text-left disabled:opacity-50 ${draft.id === activeId ? 'bg-primary-container text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}><span className="block truncate text-[12px] font-semibold">{draft.title || '제목 없는 초안'}</span><span className="mt-0.5 block text-[11px] text-on-surface-variant">개인 초안 · 참고 자료 {draft.references.length}개 · {new Date(draft.updatedAt).toLocaleDateString()}</span></button>)}{draftQuery.trim() && !visibleDrafts.length && <p className="px-2 py-3 text-[11px] text-on-surface-variant">제목·본문·출처에서 일치하는 초안이 없습니다.</p>}</>}
         </aside>
 
         <main className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container-lowest">

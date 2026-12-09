@@ -200,7 +200,7 @@ export async function scanKnowledgeImportFolder(): Promise<KnowledgeFolderScanRe
   }
 
   const result = emptyResult(settings, true);
-  const snapshot = await getKnowledgeSnapshot();
+  const snapshot = await getKnowledgeSnapshot({ includeTrashed: true });
   const knownHashes = new Map(snapshot.notes.map((note) => [note.contentHash, note.id]));
   const files = await listFiles(settings.directory);
   const updatedFiles = { ...settings.files };

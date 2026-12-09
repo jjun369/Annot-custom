@@ -5,9 +5,10 @@ import {
   createStudioClip,
   createStudioDraft,
   createStudioMemo,
-  deleteStudioDraft,
+  copyStudioSourceToDraft,
   getStudioSnapshot,
   saveStudioDraft,
+  setStudioDraftTrashed,
   updateStudioSource,
   type StudioReference,
   type StudioSourceKind,
@@ -58,6 +59,9 @@ export async function POST(request: NextRequest) {
         references,
       }) }, { status: 201 });
     }
+    if (body.action === 'copy-source-to-draft' && typeof body.id === 'string') {
+      return NextResponse.json({ draft: await copyStudioSourceToDraft(body.id) }, { status: 201 });
+    }
     if (body.action === 'save-draft') {
       const references = Array.isArray(body.references) ? body.references as StudioReference[] : [];
       const draft = await saveStudioDraft({
@@ -95,6 +99,7 @@ export async function POST(request: NextRequest) {
         ...(synthesisRefs.length ? { provenance: { kind: 'ai_inference' as const } } : {}),
         ...(sourceAnchors.length ? { sourceAnchors } : {}),
       }]);
+      if (captured.duplicates[0]?.trashed) throw new Error('같은 메모가 휴지통에 있습니다. 먼저 복원해 주세요.');
       const noteId = captured.captured[0]?.id ?? captured.duplicates[0]?.existingNoteId;
       if (!noteId) throw new Error('초안 검토 자료를 만들지 못했습니다.');
       return NextResponse.json({ noteId, captured: captured.captured.length > 0, href: '/knowledge' }, { status: 201 });
@@ -129,7 +134,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('draftId') ?? '';
-    await deleteStudioDraft(id);
+    await setStudioDraftTrashed(id, true);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '초안을 삭제하지 못했습니다.' }, { status: 400 });

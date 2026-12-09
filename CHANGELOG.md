@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 — Knowledge processing fix
+
+- Added a shared, restorable trash for notes and Studio drafts. Existing links to trashed records offer restoration. Source notes can seed a linked draft, and completed Markdown can be saved as a Knowledge topic without requesting an AI rewrite. Inbox lists now expand a single note to show its full body.
+
+- Knowledge recognizes pasted Markdown and Markdown files, with a preview and a source view for drafts and saved notes.
+
+- Knowledge offers automatic and manual selection from the signed-in account's Codex catalog. Automatic uses the recommended model. A retired manual selection requires a new choice. Structured commands pass notes through standard input and show brief errors without raw CLI logs.
+
 ## 0.10.0 — 2026-12-06
 
 - Compare PDF and Excel evidence by topic in Library Evidence, open original pages or cells, and save selected rows as a source-linked Studio draft.

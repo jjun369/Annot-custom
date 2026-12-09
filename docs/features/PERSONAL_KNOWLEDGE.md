@@ -13,7 +13,7 @@ The user is a reviewer, not a classifier. Ordinary capture must not require a ti
 1. Paste text or drop multiple `.txt`, `.md`, or `.markdown` files into the inbox. Direct manual notes default to `general_note` and may optionally be marked as `personal_hypothesis`, `work_observation`, `literature_claim`, `learned_from_others`, or `practical_knowhow`. A deliberately selected PNG/JPEG diagram, screenshot, or photo (up to 10 MB) may accompany a short explanation as one local image memo.
 2. A Reader highlight or persisted AI answer may use `지식 후보로 보내기` to enter the same inbox with its existing source anchor and explicit provenance class. This is not a direct wiki write.
 3. Exact duplicate text contents are skipped by SHA-256 regardless of filename. Image notes additionally include immutable image hashes, so the same explanation with a different diagram remains a distinct capture; identical image bytes are stored once.
-4. Run one note, the next ten, or the explicitly confirmed full queue. Processing is sequential, stops on the first error, supports both stop-after-current and immediate cancellation, and never creates uncontrolled concurrent Codex turns. Each Codex execution has a 285-second application timeout and the app does not automatically retry it.
+4. Choose automatic or a specific model from the account's Codex catalog. Automatic uses the recommended model. If a saved manual model disappears, choose automatic or another model before the next run. Process one note, the next ten, or the explicitly confirmed full queue. Processing is sequential and supports stop-after-current and immediate cancellation. Automatic mode can try one other catalog model within the same 285-second limit if its first model is rejected.
 5. Local term matching selects at most eight candidate topics. `knowledge-ai.ts` additionally caps candidate context to about 36,000 characters total and 6,000 per topic. Long topics use explicit head/tail excerpts, and every affected review retains a visible context warning.
 6. Codex returns schema-constrained `create`, `update`, or `conflict` proposals.
 7. The user reviews a line diff, optionally edits the proposed title/summary/Markdown, then accepts or rejects it.
@@ -76,6 +76,8 @@ Critical invariants:
 
 ## Code map
 
+The inbox composer supports Markdown paste with automatic preview and a toggle back to source editing. Saved notes default to Markdown display when the content or filename identifies Markdown. Open a note to view its full body and captured attachments. A finished note can become a manually authored topic with a link to the untouched source. A copy to Studio starts a separate draft and carries a saved source reference. The record trash hides source notes and drafts from active lists, and restoration keeps their original IDs and content. Topic revision trash remains available from the wiki history.
+
 - `src/lib/knowledge-store.ts`: versioned persistence, migration, state transitions, revision/conflict rules.
 - `src/lib/knowledge-image-assets.ts`: local PNG/JPEG signature, content-addressed storage, and integrity-checked reads.
 - `src/lib/knowledge-ai.ts`: bounded context and structured Codex prompt.
@@ -111,7 +113,7 @@ Critical invariants:
 - Do not auto-apply AI proposals.
 - Do not accept API-key authentication for knowledge processing.
 - Do not overwrite a topic from a stale proposal.
-- Do not add automatic model retries; retries must remain explicit because OAuth usage limits still matter.
+- Retry automatically at most once, only for a model-availability rejection in automatic mode. All other retries require the author to start another run.
 - Do not remove the v1 rollback copy or silently truncate candidate context.
 - Do not turn every apparent contradiction into a replacement fact.
 - Do not auto-send, OCR, classify, or derive a permanent crop from images. Do not delete unreferenced image blobs without an explicit future recovery/inspection workflow.

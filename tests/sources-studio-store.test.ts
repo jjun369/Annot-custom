@@ -61,6 +61,20 @@ afterEach(async () => {
 });
 
 describe('Sources/Studio persistence', () => {
+  test('copies a note into a draft with a source reference and restores the same draft from trash', async () => {
+    const source = await studio.createStudioMemo({ title: 'Synthetic source', text: '# Complete note\n\nSaved verbatim.' });
+    const draft = await studio.copyStudioSourceToDraft(source.id);
+    expect(draft.text).toBe(source.text);
+    expect(draft.references[0]).toMatchObject({ sourceId: source.id, includeInRequest: false });
+    await expect(studio.setStudioDraftTrashed(draft.id, true, draft.revision + 1)).rejects.toThrow(/갱신/);
+    await studio.setStudioDraftTrashed(draft.id, true, draft.revision);
+    expect((await studio.readStudioSearchInputs()).drafts).toEqual([]);
+    expect((await studio.getStudioSnapshot()).sources[0].id).toBe(source.id);
+    expect((await studio.listTrashedStudioDrafts())[0]).toMatchObject(draft);
+    await expect(studio.saveStudioDraft({ ...draft, expectedRevision: draft.revision })).rejects.toThrow(/휴지통/);
+    await studio.setStudioDraftTrashed(draft.id, false);
+    expect((await studio.getStudioSnapshot()).drafts).toEqual([draft]);
+  });
   test('persists a memo and reloads its Studio metadata from a fresh module instance', async () => {
     const created = await studio.createStudioMemo({ title: 'Synthetic memo', text: 'Only synthetic fixture text.', tags: ['test'] });
     expect(created).toMatchObject({ origin: 'knowledge', kind: 'memo', title: 'Synthetic memo', tags: ['test'], ownsText: true });

@@ -11,6 +11,7 @@ export interface PortablePreferences {
   chatPanelWidth?: number;
   onboardingCompleted?: boolean;
   libraryImportExplained?: boolean;
+  knowledgeModel?: string;
   updatedAt?: string;
 }
 
@@ -39,6 +40,7 @@ export async function updatePortablePreferences(updates: PortablePreferences): P
   if (typeof next.chatPanelWidth === 'number') next.chatPanelWidth = Math.min(720, Math.max(320, Math.round(next.chatPanelWidth)));
   if (typeof next.onboardingCompleted !== 'boolean') delete next.onboardingCompleted;
   if (typeof next.libraryImportExplained !== 'boolean') delete next.libraryImportExplained;
+  if (typeof next.knowledgeModel !== 'string' || !next.knowledgeModel.trim() || next.knowledgeModel.length > 160) delete next.knowledgeModel;
   const filePath = preferencesFile();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const temporary = `${filePath}.${randomUUID()}.tmp`;

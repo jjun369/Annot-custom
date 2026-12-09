@@ -65,6 +65,7 @@ export interface KnowledgeNote {
   /** Deliberately captured diagrams, screenshots, or handwritten figures. */
   attachments?: KnowledgeImageAttachment[];
   error?: string;
+  trashedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -171,7 +172,7 @@ export interface CaptureKnowledgeInput {
 
 export interface CaptureKnowledgeResult {
   captured: KnowledgeNote[];
-  duplicates: Array<{ sourceName: string; existingNoteId: string }>;
+  duplicates: Array<{ sourceName: string; existingNoteId: string; trashed?: boolean }>;
 }
 
 const EMPTY_STORE: KnowledgeSnapshot = {
@@ -336,7 +337,11 @@ function normalizeStore(value: unknown): KnowledgeSnapshot {
       ...(normalizeKnowledgeProvenance(note.provenance) ? { provenance: normalizeKnowledgeProvenance(note.provenance) } : {}),
       ...(normalizeKnowledgeSourceAnchors(note.sourceAnchors) ? { sourceAnchors: normalizeKnowledgeSourceAnchors(note.sourceAnchors) } : {}),
       ...(normalizeKnowledgeImageAttachments(note.attachments) ? { attachments: normalizeKnowledgeImageAttachments(note.attachments) } : {}),
-      ...(typeof note.error === 'string' ? { error: note.error } : {}),
+      ...(typeof note.error === 'string' ? {
+        error: /reading additional input from stdin|openai codex v\d/i.test(note.error)
+          ? '이전 Codex 정리 요청이 실패했습니다. 원격 AI로 다시 정리해 주세요.' : note.error,
+      } : {}),
+      ...(typeof note.trashedAt === 'string' && Number.isFinite(Date.parse(note.trashedAt)) ? { trashedAt: note.trashedAt } : {}),
       createdAt: String(note.createdAt ?? timestamp()),
       updatedAt: String(note.updatedAt ?? note.createdAt ?? timestamp()),
     };
@@ -600,16 +605,27 @@ async function mutateStore<T>(mutation: (store: KnowledgeSnapshot) => T | Promis
   return result;
 }
 
-export async function getKnowledgeSnapshot(): Promise<KnowledgeSnapshot> {
+export async function getKnowledgeSnapshot(options: { includeTrashed?: boolean } = {}): Promise<KnowledgeSnapshot> {
   await writeQueue;
   const { store } = await readStore();
+  const trashed = new Set(store.notes.filter((note) => note.trashedAt).map((note) => note.id));
   return {
     ...store,
-    notes: [...store.notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    notes: store.notes.filter((note) => options.includeTrashed || !trashed.has(note.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     topics: [...store.topics].sort((a, b) => a.title.localeCompare(b.title, 'ko')),
-    reviews: [...store.reviews].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    reviews: store.reviews.filter((review) => options.includeTrashed || review.status !== 'pending' || !trashed.has(review.noteId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     conflicts: [...store.conflicts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };
+}
+
+export async function setKnowledgeNoteTrashed(id: string, trashed: boolean): Promise<void> {
+  await mutateStore((store) => {
+    const note = store.notes.find((item) => item.id === id);
+    if (!note) throw new Error('메모를 찾을 수 없습니다.');
+    if (trashed) note.trashedAt ??= timestamp();
+    else delete note.trashedAt;
+  });
 }
 
 export async function captureKnowledgeNotes(inputs: CaptureKnowledgeInput[]): Promise<CaptureKnowledgeResult> {
@@ -634,12 +650,12 @@ export async function captureKnowledgeNotes(inputs: CaptureKnowledgeInput[]): Pr
   return await mutateStore((store) => {
     const captured: KnowledgeNote[] = [];
     const duplicates: CaptureKnowledgeResult['duplicates'] = [];
-    const knownHashes = new Map(store.notes.map((note) => [note.contentHash, note.id]));
+    const knownHashes = new Map(store.notes.map((note) => [note.contentHash, note]));
     for (const input of prepared) {
       const contentHash = hashKnowledgeCapture(input.text, input.attachments);
-      const duplicateId = knownHashes.get(contentHash);
-      if (duplicateId) {
-        duplicates.push({ sourceName: input.sourceName, existingNoteId: duplicateId });
+      const duplicate = knownHashes.get(contentHash);
+      if (duplicate) {
+        duplicates.push({ sourceName: input.sourceName, existingNoteId: duplicate.id, ...(duplicate.trashedAt ? { trashed: true } : {}) });
         continue;
       }
       const createdAt = timestamp();
@@ -659,7 +675,7 @@ export async function captureKnowledgeNotes(inputs: CaptureKnowledgeInput[]): Pr
       };
       store.notes.push(note);
       captured.push(note);
-      knownHashes.set(contentHash, note.id);
+      knownHashes.set(contentHash, note);
     }
     return { captured, duplicates };
   });
@@ -683,7 +699,7 @@ export async function getKnowledgeNote(id: string): Promise<KnowledgeNote | null
 export async function markKnowledgeNoteError(id: string, message: string): Promise<void> {
   await mutateStore((store) => {
     const note = store.notes.find((item) => item.id === id);
-    if (!note) throw new Error('메모를 찾을 수 없습니다.');
+    if (!note || note.trashedAt) throw new Error('활성 메모를 찾을 수 없습니다.');
     note.status = 'error';
     note.error = message;
     note.updatedAt = timestamp();
@@ -693,7 +709,7 @@ export async function markKnowledgeNoteError(id: string, message: string): Promi
 export async function resetKnowledgeNoteToInbox(id: string): Promise<void> {
   await mutateStore((store) => {
     const note = store.notes.find((item) => item.id === id);
-    if (!note) throw new Error('메모를 찾을 수 없습니다.');
+    if (!note || note.trashedAt) throw new Error('활성 메모를 찾을 수 없습니다.');
     note.status = 'inbox';
     delete note.error;
     note.updatedAt = timestamp();
@@ -707,7 +723,7 @@ export async function saveKnowledgeProposals(
   if (!analysis.proposals.length) throw new Error('AI가 변경안을 만들지 못했습니다.');
   return await mutateStore((store) => {
     const note = store.notes.find((item) => item.id === noteId);
-    if (!note) throw new Error('메모를 찾을 수 없습니다.');
+    if (!note || note.trashedAt) throw new Error('활성 메모를 찾을 수 없습니다.');
     store.reviews = store.reviews.filter((review) => review.noteId !== noteId || review.status !== 'pending');
     const createdAt = timestamp();
     const reviews = analysis.proposals.map((proposal): KnowledgeReview => {
@@ -739,6 +755,7 @@ export async function updateKnowledgeReview(
   return await mutateStore((store) => {
     const review = store.reviews.find((item) => item.id === reviewId);
     if (!review) throw new Error('검토 항목을 찾을 수 없습니다.');
+    if (store.notes.some((note) => note.id === review.noteId && note.trashedAt)) throw new Error('원본 메모를 휴지통에서 먼저 복원해 주세요.');
     if (review.status !== 'pending') throw new Error('처리된 변경안은 수정할 수 없습니다.');
     if (typeof update.title === 'string' && update.title.trim()) review.title = update.title.trim();
     if (typeof update.proposedSummary === 'string') review.proposedSummary = update.proposedSummary.trim();
@@ -773,6 +790,32 @@ function topicRevision(
   };
 }
 
+export async function publishFinishedKnowledgeNote(noteId: string): Promise<KnowledgeTopic> {
+  return mutateStore((store) => {
+    const note = store.notes.find((item) => item.id === noteId && !item.trashedAt);
+    if (!note) throw new Error('활성 메모를 찾을 수 없습니다.');
+    const existing = store.topics.find((topic) => topic.sourceNoteIds.includes(noteId));
+    if (existing) return existing;
+    if (store.reviews.some((review) => review.noteId === noteId && review.status === 'pending')) {
+      throw new Error('이 메모의 검토 대기 제안을 먼저 확인해 주세요.');
+    }
+    const id = randomUUID();
+    const now = timestamp();
+    const title = note.title.replace(/^#{1,6}\s+/, '').trim() || note.sourceName;
+    const topic: KnowledgeTopic = {
+      id, title, slug: slugify(title, id.slice(0, 8)), summary: note.summary, bodyMarkdown: note.rawText,
+      sourceNoteIds: [note.id], revision: 1, revisions: [], createdAt: now, updatedAt: now,
+      ...(note.provenance ? { provenance: structuredClone(note.provenance) } : {}),
+    };
+    topic.revisions.push(topicRevision(topic, { editedBy: 'user' }));
+    store.topics.push(topic);
+    note.status = 'integrated';
+    delete note.error;
+    note.updatedAt = now;
+    return topic;
+  });
+}
+
 export async function resolveKnowledgeReview(
   reviewId: string,
   decision: 'accept' | 'reject',
@@ -783,6 +826,7 @@ export async function resolveKnowledgeReview(
     if (review.status !== 'pending') throw new Error('이미 처리된 검토 항목입니다.');
     const resolvedAt = timestamp();
     const note = store.notes.find((item) => item.id === review.noteId);
+    if (note?.trashedAt) throw new Error('원본 메모를 휴지통에서 먼저 복원해 주세요.');
 
     let topic: KnowledgeTopic | undefined;
     let conflict: KnowledgeConflict | undefined;
