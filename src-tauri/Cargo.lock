@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "pagedock-preview"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "tauri",
  "tauri-build",

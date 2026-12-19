@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 
-import { getCodexCliAuthStatus } from '@/lib/codex-exec';
+import { getKnowledgeAuthStatus } from '@/lib/knowledge-session';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const auth = await getCodexCliAuthStatus();
+    const auth = await getKnowledgeAuthStatus();
     return NextResponse.json({ installed: true, ...auth }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });

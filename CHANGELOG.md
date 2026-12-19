@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 — 내 기록과 Codex 모델 새로고침
+
+- 계정 모델 목록과 데스크톱에서만 확인된 항목을 구분하고, Windows에서 Codex 실행이 제한되면 ChatGPT 로그인으로 정리할 수 있도록 개선했습니다.
+
+- Grouped collected sources, knowledge notes and writing drafts under 내 기록. Source rows show a title and metadata. Full text remains searchable in the collection.
+
 ## 0.10.1 — Knowledge processing fix
 
 - Added a shared, restorable trash for notes and Studio drafts. Existing links to trashed records offer restoration. Source notes can seed a linked draft, and completed Markdown can be saved as a Knowledge topic without requesting an AI rewrite. Inbox lists now expand a single note to show its full body.

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { InfoHint } from '@/components/common/InfoHint';
 import { RecordTrashButton, TrashedRecordNotice, updateRecordTrash } from '@/components/common/RecordTrash';
+import { recordDisplayTitle } from '@/lib/knowledge-markdown';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { buildKnowledgeSourceReaderUrl } from '@/lib/knowledge-retrieval';
 import { diffKnowledgeLines } from '@/lib/knowledge-diff';
@@ -125,7 +126,7 @@ function ReferencePicker({
       <p className="px-4 pb-1 text-[10px] text-outline">추가 가능 {available.length} · 이미 추가 {sources.length - available.length}{needle ? ` · 검색 결과 ${results.length}` : ''}</p>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {results.map((source) => <div key={source.id} className="mb-1 flex items-center gap-3 rounded-xl border border-outline-variant/15 p-3">
-          <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-on-surface">{source.title}</p><p className="mt-0.5 truncate text-[11px] text-on-surface-variant">{LABELS[source.kind]} · {sourceOriginForDisplay(source.originLabel)}</p><p className="mt-1 line-clamp-2 text-[11px] leading-5 text-on-surface-variant">{source.text.slice(0, 280)}</p></div>
+          <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-on-surface" title={recordDisplayTitle(source.title)}>{recordDisplayTitle(source.title)}</p><p className="mt-0.5 truncate text-[11px] text-on-surface-variant">{LABELS[source.kind]} · {sourceOriginForDisplay(source.originLabel)}</p></div>
           <button type="button" onClick={() => onAdd(source)} className="shrink-0 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">추가</button>
         </div>)}
         {!sources.length && <div className="p-8 text-center text-xs text-on-surface-variant"><p>아직 자료함에 추가한 자료가 없습니다.</p><Link href="/sources" className="mt-2 inline-block text-primary underline">자료함에서 개인 메모 만들기</Link></div>}

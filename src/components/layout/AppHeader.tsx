@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, BookOpenText, CircleHelp, MessageSquare, MoreHorizontal, PencilLine, Search, Settings, Table2, Telescope } from 'lucide-react';
+import { BookOpen, BookOpenText, CircleHelp, MessageSquare, MoreHorizontal, Search, Settings, Table2, Telescope } from 'lucide-react';
 
 import { HelpDialog } from '@/components/common/HelpDialog';
 import { PageDockMark } from '@/components/common/PageDockMark';
@@ -17,9 +17,13 @@ interface AppHeaderProps {
 
 const PRIMARY_NAV_ITEMS = [
   { id: 'library' as const, href: '/', label: '라이브러리', icon: BookOpen },
-  { id: 'sources' as const, href: '/sources', label: '자료함', icon: BookOpenText },
-  { id: 'knowledge' as const, href: '/knowledge', label: '지식 노트', icon: BookOpenText },
-  { id: 'studio' as const, href: '/studio', label: '정리 초안', icon: PencilLine },
+  { id: 'sources' as const, href: '/sources', label: '내 기록', icon: BookOpenText },
+];
+
+const RECORD_NAV_ITEMS = [
+  { id: 'sources', href: '/sources', label: '모은 자료' },
+  { id: 'knowledge', href: '/knowledge', label: '지식 노트' },
+  { id: 'studio', href: '/studio', label: '글 초안' },
 ];
 
 const SECONDARY_NAV_ITEMS = [
@@ -61,6 +65,7 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
     };
   }, []);
 
+  const inRecords = RECORD_NAV_ITEMS.some((item) => item.id === active);
   const hasSecondaryActive = SECONDARY_NAV_ITEMS.some((item) => item.id === active);
 
   return (
@@ -77,12 +82,12 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
         <nav className="flex items-center gap-1 rounded-xl bg-surface-container-low p-1" aria-label="주 메뉴">
           {PRIMARY_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const selected = item.id === 'sources' ? active === 'sources' || active === 'research' : active === item.id;
+            const selected = item.id === 'sources' ? inRecords : active === item.id;
             return (
               <Link
                 key={item.id}
                 href={item.href}
-                aria-current={selected ? 'page' : undefined}
+                aria-current={selected ? (item.id === active ? 'page' : 'location') : undefined}
                 className={`flex h-8 items-center gap-2 rounded-lg px-3 text-xs font-semibold transition-all ${
                   selected
                     ? 'bg-surface-container-lowest text-primary shadow-sm ring-1 ring-outline-variant/15'
@@ -173,6 +178,12 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
         </Link>
       </div>
     </header>
+    {inRecords && <nav aria-label="내 기록" className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 bg-surface-container-lowest px-4">
+      {RECORD_NAV_ITEMS.map((item) => <Link key={item.id} href={item.href} aria-current={item.id === active ? 'page' : undefined}
+        className={`border-b-2 px-3 py-2 text-xs font-semibold ${item.id === active ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
+        {item.label}
+      </Link>)}
+    </nav>}
     {helpOpen && <HelpDialog active={active} onClose={() => setHelpOpen(false)} />}
     </>
   );

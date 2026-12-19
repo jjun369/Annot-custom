@@ -1,6 +1,6 @@
 'use client';
 
-import { ExternalLink, FilePlus2, FolderOpen, Link2, LoaderCircle, Pencil, Plus, Search, Tag, X } from 'lucide-react';
+import { ExternalLink, FilePlus2, FolderOpen, Link2, LoaderCircle, Pencil, Plus, Search, X } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -12,7 +12,7 @@ import { shouldCloseStudioEscape, SOURCE_KINDS } from '@/lib/sources-studio-shar
 import { NoteRecordActions } from '@/components/common/NoteRecordActions';
 import { RecordTrashButton, TrashedRecordNotice } from '@/components/common/RecordTrash';
 import { KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';
-import { recordPreview } from '@/lib/knowledge-markdown';
+import { recordDisplayTitle } from '@/lib/knowledge-markdown';
 import type { StudioSource, StudioSourceKind } from '@/lib/sources-studio';
 import type { TreeNode } from '@/types';
 
@@ -139,7 +139,6 @@ export function SourcesWorkspace() {
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<StudioSourceKind | 'all'>('all');
   const [tagFilter, setTagFilter] = useState('');
-  const [filterRailCollapsed, setFilterRailCollapsed] = useState(false);
   const [dialog, setDialog] = useState<ComposeKind>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [synthesisOpen, setSynthesisOpen] = useState(false);
@@ -192,12 +191,14 @@ export function SourcesWorkspace() {
       return `${source.title}\n${source.text}\n${source.tags.join(' ')}\n${source.originLabel}`.normalize('NFKC').toLowerCase().includes(needle);
     });
   }, [sources, query, kindFilter, tagFilter]);
-  const linkedNoteId = selectedId.startsWith('knowledge:') ? selectedId.slice('knowledge:'.length) : '';
-  const selected = sources.find((source) => source.id === selectedId) ?? (linkedNoteId ? null : filtered[0]) ?? null;
+  const linkedNoteId = selectedId.startsWith('knowledge:') && !sources.some((source) => source.id === selectedId) ? selectedId.slice('knowledge:'.length) : '';
+  const selected = filtered.find((source) => source.id === selectedId) ?? (linkedNoteId ? null : filtered[0]) ?? null;
   const tags = useMemo(() => [...new Set(sources.flatMap((source) => source.tags))].sort((a, b) => a.localeCompare(b, 'ko')), [sources]);
-  const kindCounts = useMemo(() => SOURCE_KINDS.map((kind) => ({ kind, count: sources.filter((source) => source.kind === kind).length })), [sources]);
 
   const newSource = (source: StudioSource) => {
+    setQuery('');
+    setKindFilter('all');
+    setTagFilter('');
     setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
     setSelectedId(source.id);
   };
@@ -226,14 +227,11 @@ export function SourcesWorkspace() {
       <button type="button" onClick={() => setDialog('memo')} className="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-on-primary"><Plus size={14} />새 메모</button>
     </div>} />
     <div className="mx-auto flex w-full max-w-[1600px] flex-1 min-h-0 flex-col px-3 py-3 sm:px-5">
-      <div className="mb-3 flex items-center justify-between border-b border-outline-variant/20 px-1">
-        <nav aria-label="자료함 메뉴" className="flex items-center gap-4"><span className="pb-2 text-[11px] text-on-surface-variant">수집한 자료와 내 기록</span><Link href="/research" className="px-1 pb-2 text-xs font-medium text-on-surface-variant hover:text-on-surface">리서치 검색·프로젝트</Link></nav>
-        <div className="flex items-center gap-2">
-          <RecordTrashButton onRestore={refresh} />
-          <button type="button" aria-controls="sources-filter-rail" aria-expanded={!filterRailCollapsed} onClick={() => setFilterRailCollapsed((value) => !value)} className="hidden rounded-lg border border-outline-variant/25 px-2.5 py-1.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container xl:inline-flex">{filterRailCollapsed ? '필터 펼치기' : '필터 접기'}</button>
-        </div>
-      </div>
-      <div className={`mb-2 grid grid-cols-2 gap-2 ${filterRailCollapsed ? '' : 'xl:hidden'}`}>
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(150px,32%)_minmax(0,1fr)] gap-3 md:grid-cols-[clamp(230px,25vw,340px)_minmax(0,1fr)] md:grid-rows-1">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container-lowest" aria-label="자료 목록">
+          <div className="flex items-center justify-between px-3 pt-2"><h2 className="text-sm font-bold">모은 자료</h2><RecordTrashButton onRestore={refresh} /></div>
+          <label className="flex items-center gap-2 border-b border-outline-variant/15 px-3 py-2.5"><Search size={15} className="text-outline" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="제목·본문·태그 검색" aria-label="자료 검색" className="min-w-0 flex-1 bg-transparent text-xs outline-none" /><span className="text-[10px] text-outline">{filtered.length}</span></label>
+          <div className="grid grid-cols-2 gap-1 p-2">
         <label className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest px-2.5 py-2 text-[10px] font-semibold text-on-surface-variant">유형
           <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as StudioSourceKind | 'all')} aria-label="자료 유형 필터" className="min-w-0 flex-1 bg-transparent text-xs outline-none">
             <option value="all">전체</option>{SOURCE_KINDS.map((kind) => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}
@@ -244,24 +242,13 @@ export function SourcesWorkspace() {
             <option value="">전체</option>{tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
           </select>
         </label>
-      </div>
-      <div className={`grid min-h-0 flex-1 grid-cols-1 gap-3 ${filterRailCollapsed ? 'xl:grid-cols-[300px_minmax(0,1fr)]' : 'xl:grid-cols-[180px_300px_minmax(0,1fr)]'}`}>
-        <aside id="sources-filter-rail" className={`${filterRailCollapsed ? 'hidden' : 'hidden xl:block'} min-h-0 overflow-y-auto rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-3`}>
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-outline">자료 유형</p>
-          <button type="button" onClick={() => { setKindFilter('all'); setTagFilter(''); }} className={`mb-1 flex w-full justify-between rounded-lg px-2.5 py-2 text-left text-xs ${kindFilter === 'all' ? 'bg-primary-container font-bold text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}><span>전체</span><span>{sources.length}</span></button>
-          {kindCounts.map(({ kind, count }) => <button key={kind} type="button" onClick={() => setKindFilter(kind)} className={`mb-1 flex w-full justify-between rounded-lg px-2.5 py-2 text-left text-xs ${kindFilter === kind ? 'bg-primary-container font-bold text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}><span>{KIND_LABELS[kind]}</span><span>{count}</span></button>)}
-          <p className="mb-2 mt-5 text-[10px] font-bold uppercase tracking-wide text-outline">태그</p>
-          {tags.length ? tags.map((tag) => <button key={tag} type="button" onClick={() => setTagFilter((value) => value === tag ? '' : tag)} className={`mb-1 flex w-full items-center gap-1.5 truncate rounded-lg px-2.5 py-2 text-left text-xs ${tagFilter === tag ? 'bg-primary-container font-bold text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}><Tag size={12} />{tag}</button>) : <p className="text-[11px] text-outline">아직 태그가 없습니다.</p>}
-        </aside>
-        <section className={`flex min-h-[220px] flex-col overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container-lowest ${selected ? 'max-xl:max-h-[38dvh]' : ''}`} aria-label="자료 목록">
-          <label className="flex items-center gap-2 border-b border-outline-variant/15 px-3 py-2.5"><Search size={15} className="text-outline" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="제목·본문·태그 검색" aria-label="자료 검색" className="min-w-0 flex-1 bg-transparent text-xs outline-none" /><span className="text-[10px] text-outline">{filtered.length}</span></label>
+          </div>
           {loadError ? <div className="m-3 rounded-lg bg-error-container p-3 text-xs text-on-error-container" role="alert">{loadError}<button type="button" onClick={() => void refresh()} className="ml-2 underline">다시 시도</button></div> : null}
           {warnings.map((warning) => <p key={warning} className="border-b border-outline-variant/15 bg-tertiary-container/40 px-3 py-2 text-[10px] text-on-surface-variant">{warning}</p>)}
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-            {filtered.map((source) => <button key={source.id} type="button" onClick={() => setSelectedId(source.id)} className={`mb-1 block w-full rounded-lg border px-3 py-2.5 text-left ${source.id === selected?.id ? 'border-primary/25 bg-primary-container/70' : 'border-transparent hover:bg-surface-container-low'}`}>
-              <span className="flex items-center justify-between gap-2"><span className="truncate text-xs font-semibold text-on-surface">{source.title || '제목 없음'}</span><span className="shrink-0 text-[9px] text-outline">{KIND_LABELS[source.kind]}</span></span>
-              <span className="mt-1 line-clamp-2 block text-[10px] leading-4 text-on-surface-variant">{recordPreview(source.text) || '본문 미리보기 없음'}</span>
-              <span className="mt-1.5 flex flex-wrap gap-1">{source.tags.slice(0, 3).map((tag) => <span key={tag} className="rounded bg-surface-container px-1.5 py-0.5 text-[9px] text-on-surface-variant">{tag}</span>)}</span>
+            {filtered.map((source) => <button key={source.id} type="button" aria-pressed={source.id === selected?.id} onClick={() => setSelectedId(source.id)} className={`mb-1 block w-full rounded-lg border px-3 py-2 text-left ${source.id === selected?.id ? 'border-primary/25 bg-primary-container/70' : 'border-transparent hover:bg-surface-container-low'}`}>
+              <span className="block truncate text-[13px] font-semibold text-on-surface" title={recordDisplayTitle(source.title)}>{recordDisplayTitle(source.title)}</span>
+              <span className="mt-0.5 block truncate text-[11px] text-on-surface-variant" title={[KIND_LABELS[source.kind], ...source.tags.map((tag) => '#' + tag)].join(' · ')}>{[KIND_LABELS[source.kind], ...source.tags.slice(0, 2).map((tag) => '#' + tag)].join(' · ')}</span>
             </button>)}
             {!filtered.length && !loadError && <div className="p-6 text-center"><FilePlus2 size={22} className="mx-auto text-outline" /><p className="mt-2 text-xs font-semibold text-on-surface">{sources.length ? '검색 결과가 없습니다.' : '아직 자료가 없습니다.'}</p><p className="mt-1 text-[10px] leading-4 text-on-surface-variant">PDF 없이 개인 메모를 저장하거나 웹에서 직접 복사한 텍스트를 클립으로 붙여 넣으세요.</p><button type="button" onClick={() => setDialog('memo')} className="mt-3 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">+ 새 메모</button></div>}
           </div>
@@ -270,7 +257,7 @@ export function SourcesWorkspace() {
           {selected ? <>
             <div className="mx-auto max-w-[78ch]">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0"><p className="text-[11px] font-semibold text-primary">{KIND_LABELS[selected.kind]}{selectedOriginLabel ? ` · ${selectedOriginLabel}` : ''}</p><h1 className="mt-1 break-words text-xl font-bold text-on-surface">{selected.title}</h1></div>
+                <div className="min-w-0"><p className="text-[11px] font-semibold text-primary">{KIND_LABELS[selected.kind]}{selectedOriginLabel ? ` · ${selectedOriginLabel}` : ''}</p><h1 className="mt-1 break-words text-xl font-bold text-on-surface">{recordDisplayTitle(selected.title)}</h1></div>
                 <div className="flex shrink-0 flex-wrap gap-1.5">
                   {originalTarget && <a href={originalTarget.href} target={originalTarget.external ? '_blank' : undefined} rel={originalTarget.external ? 'noreferrer' : undefined} className="flex h-8 items-center gap-1.5 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container"><ExternalLink size={13} />원문 열기</a>}
                   <Link href={`/studio?source=${encodeURIComponent(selected.id)}`} className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[10px] font-bold text-on-primary"><Pencil size={13} />초안에 쓰기</Link>

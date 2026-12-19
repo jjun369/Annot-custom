@@ -20,3 +20,7 @@ export function recordPreview(text: string): string {
   const excerpt = text.slice(0, 400).trim().replace(/\s+/g, ' ');
   return excerpt.length > 120 ? `${excerpt.slice(0, 119).trimEnd()}…` : excerpt;
 }
+
+export function recordDisplayTitle(title: string): string {
+  return title.trim().replace(/^#{1,6}[ \t]+/, '').trim() || '제목 없음';
+}

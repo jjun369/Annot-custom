@@ -1,5 +1,7 @@
 # Roadmap
 
+- Gather feedback on finding notes and switching between the three views under 내 기록.
+
 - Collect daily-use feedback on compact note lists, linked copies into Studio, and reopening records restored from trash.
 
 - Collect feedback on Knowledge Markdown paste, source previews, processing, and model selection from the signed-in Codex account catalog.

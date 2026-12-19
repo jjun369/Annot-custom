@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { getCodexCliAuthStatus } from '@/lib/codex-exec';
+import { getKnowledgeAuthStatus } from '@/lib/knowledge-session';
 import { analyzeKnowledgeNote } from '@/lib/knowledge-ai';
 import { isKnowledgeChatGptOAuth } from '@/lib/knowledge-auth';
 import { KnowledgeModelSelectionError } from '@/lib/knowledge-models';
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
 
     // Knowledge processing is intentionally OAuth-only. Do not relax this to
     // `authenticated === true`; that would silently allow API-key billing.
-    const auth = await getCodexCliAuthStatus();
+    const auth = await getKnowledgeAuthStatus();
     if (!isKnowledgeChatGptOAuth(auth)) {
       return NextResponse.json({
         error: '지식 정리는 ChatGPT OAuth로 로그인한 Codex만 사용할 수 있습니다. API key 인증은 허용하지 않습니다.',

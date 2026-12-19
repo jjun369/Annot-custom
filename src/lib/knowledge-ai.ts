@@ -1,4 +1,5 @@
-import { CodexModelUnavailableError, runCodexStructured, type StructuredCodexInput } from '@/lib/codex-exec';
+import { CodexModelUnavailableError, isCodexCliUnavailableError, runCodexStructured, type StructuredCodexInput } from '@/lib/codex-exec';
+import { hasDesktopOAuthSession, sendCodexChat } from '@/lib/codex-auth';
 import { AUTO_MODEL_ID } from '@/lib/ai-providers/model-policy';
 import { modelReselectionRequired, resolveKnowledgeModel } from '@/lib/knowledge-models';
 import type { KnowledgeNote, KnowledgeProposal, KnowledgeTopic } from '@/lib/knowledge-store';
@@ -99,6 +100,14 @@ export function buildKnowledgeCandidateContext(topics: KnowledgeTopic[]): Knowle
   return { text: sections.join('\n\n---\n\n'), truncatedTopicIds, omittedTopicIds };
 }
 
+function isKnowledgeProposal(item: Record<string, unknown>) {
+  const fields = ['topicId', 'title', 'rationale', 'conflictSummary', 'proposedSummary', 'proposedBodyMarkdown'];
+  return item && typeof item.kind === 'string' && ['create', 'update', 'conflict'].includes(item.kind)
+    && fields.every((field) => typeof item[field] === 'string')
+    && Array.isArray(item.sourceClaims) && item.sourceClaims.length <= 20
+    && item.sourceClaims.every((claim) => typeof claim === 'string');
+}
+
 export async function analyzeKnowledgeNote(
   note: KnowledgeNote,
   candidateTopics: KnowledgeTopic[],
@@ -143,7 +152,22 @@ ${context.text}
     ...input,
     model: model.id,
     reasoningEffort: model.supported_reasoning_levels.some(({ effort }) => effort === 'medium') ? 'medium' : undefined,
-  }, { signal });
+  }, { signal }).catch(async (error: unknown) => {
+    if (!isCodexCliUnavailableError(error) || !await hasDesktopOAuthSession()) throw error;
+    signal?.throwIfAborted();
+    const answer = await sendCodexChat([{ role: 'user', content: input.prompt }], model.id, undefined, {
+      signal, knowledgeSchema: KNOWLEDGE_SCHEMA,
+    });
+    try {
+      const value = JSON.parse(answer.content);
+      if (typeof value.title !== 'string' || typeof value.summary !== 'string'
+        || !Array.isArray(value.proposals) || !value.proposals.length || value.proposals.length > 6
+        || !value.proposals.every(isKnowledgeProposal)) throw new Error();
+      return value as Result;
+    } catch {
+      throw new Error('정리 결과의 형식이 올바르지 않습니다. 다시 시도해 주세요.');
+    }
+  });
   const model = await resolveKnowledgeModel(choice, signal);
   let result: Result;
   try {

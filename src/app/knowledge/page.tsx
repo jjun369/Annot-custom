@@ -36,7 +36,7 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import type { CodexSetupStatus } from '@/lib/codex-setup';
 import { isKnowledgeChatGptOAuth } from '@/lib/knowledge-auth';
 import type { KnowledgeModelCatalog } from '@/lib/knowledge-models';
-import { hasKnowledgeMarkdown, recordPreview } from '@/lib/knowledge-markdown';
+import { hasKnowledgeMarkdown, recordDisplayTitle, recordPreview } from '@/lib/knowledge-markdown';
 import { KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS, KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 import { normalizeKnowledgeText, splitKnowledgeText } from '@/lib/knowledge-split';
 import type {
@@ -273,7 +273,7 @@ export default function KnowledgePage() {
     return () => controller.abort();
   }, [oauthReady, refreshModels]);
   const manualModelUnavailable = modelChoice !== 'auto' && (rejectedModel === modelChoice
-    || Boolean(modelCatalog && !modelCatalog.models.some(({ id }) => id === modelChoice)));
+    || Boolean(modelCatalog && !modelCatalog.models.some(({ id, verified }) => id === modelChoice && verified)));
   const canProcessKnowledge = oauthReady && Boolean(modelCatalog) && !modelBusy && !manualModelUnavailable;
   const authNeedsAttention = Boolean(authCheckError);
   const inboxNotes = useMemo(() => data.notes.filter((note) => note.status === 'inbox' || note.status === 'error'), [data.notes]);
@@ -863,7 +863,7 @@ export default function KnowledgePage() {
                     >
                       {manualModelUnavailable && <option value="" disabled>모델을 다시 선택하세요</option>}
                       <option value="auto">자동{modelCatalog ? ` · ${modelCatalog.models.find(({ id }) => id === modelCatalog.recommendedId)?.label ?? modelCatalog.recommendedId}` : ''}</option>
-                      {modelCatalog?.models.map(({ id, label }) => <option key={id} value={id} disabled={id === rejectedModel}>{label}</option>)}
+                      {modelCatalog?.models.map(({ id, label, verified }) => <option key={id} value={id} disabled={!verified || id === rejectedModel}>{verified ? label : `${label} · PC에만 기록됨`}</option>)}
                     </select>
                   </label>
                   <button type="button" disabled={!oauthReady || modelBusy || !!processingId || !!batchProgress} onClick={() => { setRejectedModel(null); void refreshModels(); }} className="rounded-lg bg-surface-container px-3 py-1.5 text-xs font-semibold disabled:opacity-40">
@@ -872,15 +872,16 @@ export default function KnowledgePage() {
                 </div>
                 {manualModelUnavailable && <p role="status" className="mb-3 text-xs text-error">선택했던 모델을 사용할 수 없습니다. 자동 또는 다른 모델을 선택해 주세요.</p>}
                 {modelError && <p role="status" className="mb-3 text-xs text-error">{modelError}</p>}
+                {modelCatalog && <p className="mb-3 text-[10px] text-on-surface-variant">Codex 계정 · 사용 가능 {modelCatalog.models.filter((model) => model.verified).length}개 · {new Date(modelCatalog.refreshedAt).toLocaleTimeString()} 확인</p>}
                 <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-bold">다음으로 정리해 볼 메모 {inboxNotes.length}개</h2><p className="mt-1 text-[10px] text-on-surface-variant">원격 AI는 사용자가 요청할 때만 초안을 제안하며, 확인 전에는 정리된 노트를 바꾸지 않습니다.</p>{batchProgress && <p className="mt-1 text-[10px] text-primary">{batchProgress.done}/{batchProgress.total} 처리 중 · 오류가 나면 자동 중지</p>}</div>{batchProgress ? <div className="flex gap-2"><button onClick={() => { stopBatch.current = true; }} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-on-surface-variant">현재 작업 후 중지</button><button onClick={cancelCurrent} className="flex items-center gap-1 rounded-lg bg-red-50 px-3 py-2 text-[10px] font-bold text-error"><StopCircle size={13} />즉시 취소</button></div> : <div className="flex gap-2"><button onClick={() => void processBatch(inboxNotes.slice(0, 10))} disabled={!canProcessKnowledge || !inboxNotes.length || !!processingId} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40"><Sparkles size={13} />원격 AI로 초안 만들기</button>{inboxNotes.length > 10 && <button onClick={() => void processEverything()} disabled={!canProcessKnowledge || !!processingId} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-on-surface-variant disabled:opacity-40">모든 메모의 초안 만들기</button>}</div>}</div>
               <div className="mt-3 space-y-2">
                 {visibleInboxNotes.map((note) => {
                   const open = openedInboxNoteId === note.id;
                   return <article key={note.id} className="rounded-xl border border-outline-variant/25 bg-surface-container-lowest p-3">
                     <button type="button" aria-expanded={open} onClick={() => setOpenedInboxNoteId(open ? null : note.id)} className="block w-full min-w-0 text-left">
-                      <span className="block truncate text-xs font-bold">{note.title}</span>
+                      <span className="block truncate text-xs font-bold">{recordDisplayTitle(note.title)}</span>
                       <span className="mt-0.5 block truncate text-[10px] text-outline">{note.sourceName} · {dateLabel(note.createdAt)}{note.status === 'error' ? ' · 정리 오류' : ''}</span>
-                      {!open && <span className="mt-1 line-clamp-2 block text-[11px] leading-4 text-on-surface-variant">{recordPreview(note.rawText)}</span>}
+                      {!open && <span className="mt-1 block truncate text-[11px] leading-4 text-on-surface-variant">{recordPreview(note.rawText)}</span>}
                     </button>
                     {open && <div className="mt-3 border-t border-outline-variant/20 pt-2">
                       <KnowledgeNoteText text={note.rawText} sourceName={note.sourceName} />
@@ -945,8 +946,8 @@ export default function KnowledgePage() {
                     if (result.kind === 'topic') { setSelectedTopicId(result.topic.id); setSelectedSourceNoteId(null); }
                     else { setSelectedSourceNoteId(result.note.id); setSelectedTopicId(null); }
                   }} className={`w-full rounded-xl px-3 py-2.5 text-left hover:bg-surface-container ${(result.kind === 'topic' && result.topic.id === selectedTopicId) || (result.kind === 'source' && result.note.id === selectedSourceNoteId) ? 'bg-primary-container text-primary' : ''}`}>
-                    <span className="block truncate text-xs font-bold">{result.kind === 'source' ? '원본 메모 · ' : ''}{result.title}</span><span className="mt-1 block truncate text-[10px] text-outline">{result.detail}</span><span className="mt-1 block line-clamp-3 whitespace-pre-wrap text-[10px] leading-4 text-on-surface-variant">{result.preview}</span>
-                  </button>) : visibleTopics.map((topic) => <button key={topic.id} onClick={() => { setSelectedTopicId(topic.id); setSelectedSourceNoteId(null); }} className={`w-full rounded-xl px-3 py-2.5 text-left ${selectedTopicId === topic.id ? 'bg-primary-container text-primary' : 'hover:bg-surface-container'}`}><span className="block truncate text-xs font-bold">{topic.title}</span><span className="mt-1 block line-clamp-2 text-[10px] leading-4 text-on-surface-variant">{topic.summary}</span></button>)}
+                    <span className="block truncate text-xs font-bold">{result.kind === 'source' ? '원본 메모 · ' : ''}{result.title}</span><span className="mt-1 block truncate text-[10px] text-outline">{result.detail}</span><span className="mt-1 block truncate text-[10px] leading-4 text-on-surface-variant">{result.preview}</span>
+                  </button>) : visibleTopics.map((topic) => <button key={topic.id} onClick={() => { setSelectedTopicId(topic.id); setSelectedSourceNoteId(null); }} className={`w-full rounded-xl px-3 py-2.5 text-left ${selectedTopicId === topic.id ? 'bg-primary-container text-primary' : 'hover:bg-surface-container'}`}><span className="block truncate text-xs font-bold">{topic.title}</span><span className="mt-1 block truncate text-[10px] leading-4 text-on-surface-variant">{topic.summary}</span></button>)}
                   {showRetrievalResults && !retrievalResults.length && <p className="p-4 text-xs text-on-surface-variant">일치하는 주제나 원본 메모가 없습니다.</p>}
                   {showRetrievalResults && retrievalResults.length > topicVisible && <button onClick={() => setTopicVisible((value) => value + 50)} className="w-full rounded-lg bg-surface-container py-2 text-[10px] font-bold text-on-surface-variant">결과 50개 더 보기</button>}
                   {!showRetrievalResults && data.topics.length > topicVisible && <button onClick={() => setTopicVisible((value) => value + 50)} className="w-full rounded-lg bg-surface-container py-2 text-[10px] font-bold text-on-surface-variant">주제 50개 더 보기</button>}
