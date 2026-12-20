@@ -161,6 +161,7 @@ export function SourcesWorkspace() {
   const [sources, setSources] = useState<StudioSource[]>([]);
   const [root, setRoot] = useState<TreeNode | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [duplicateId,setDuplicateId] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<StudioSourceKind | 'all'>('all');
@@ -223,6 +224,7 @@ export function SourcesWorkspace() {
   const tags = useMemo(() => [...new Set(sources.flatMap((source) => source.tags))].sort((a, b) => a.localeCompare(b, 'ko')), [sources]);
 
   const newSource = (source: StudioSource) => {
+    setDuplicateId(source.duplicate ? source.id : '');
     setQuery('');
     setKindFilter('all');
     setTagFilter('');
@@ -298,6 +300,7 @@ export function SourcesWorkspace() {
                 <Link href={`/knowledge?note=${encodeURIComponent(selected.recordId)}`} className="mt-3 inline-block text-xs font-semibold text-primary underline">지식 노트에서 보기</Link>
                 <NoteRecordActions key={selected.id} id={selected.recordId} onTrash={refresh} />
               </>}
+              {duplicateId === selected.id && <p role="status" className="mt-2 text-xs">이미 저장된 자료입니다. 기존 편집본을 유지했습니다. <Link className="text-primary underline" href={'/knowledge?note='+encodeURIComponent(selected.recordId)}>열기</Link></p>}
               {savedId === selected.id && <p role="status" className="mt-2 text-xs text-primary">수정 내용을 저장했습니다.</p>}
               <SourceText key={`${selected.id}-${selected.updatedAt}`} text={selected.text} original={selected.originalText} ownsText={selected.ownsText} />
             </div>

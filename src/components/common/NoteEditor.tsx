@@ -15,9 +15,9 @@ export function NoteEditor({ id, onClose, onSaved }: {
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      const response = await fetch('/api/sources-studio', { cache: 'no-store', signal: controller.signal });
-      const data = await response.json() as { sources?: StudioSource[]; error?: string };
-      const note = data.sources?.find((item) => item.id === 'knowledge:' + id);
+      const response = await fetch('/api/notes?id=' + encodeURIComponent(id), { cache: 'no-store', signal: controller.signal });
+      const data = await response.json() as { source?: StudioSource; error?: string };
+      const note = data.source;
       if (!response.ok || !note) throw new Error(data.error || '메모를 찾지 못했습니다.');
       if (!controller.signal.aborted) setSource(note);
     }

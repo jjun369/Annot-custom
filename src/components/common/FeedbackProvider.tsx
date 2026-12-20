@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchReturn } from './SearchReturn';
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
@@ -79,6 +80,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   return (
     <FeedbackContext.Provider value={{ notify, confirm }}>
       {children}
+      <SearchReturn />
 
       <div className="pointer-events-none fixed right-4 top-14 z-[70] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
         {toasts.map((toast) => {

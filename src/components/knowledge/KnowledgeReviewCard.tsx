@@ -52,6 +52,7 @@ export function KnowledgeReviewCard({ review, note, topic, busy, onSave, onResol
             <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${review.kind === 'create' ? 'bg-blue-100 text-blue-800' : conflict ? 'bg-amber-100 text-amber-800' : 'bg-primary-container text-primary'}`}>
               {review.kind === 'create' ? '새 문서' : conflict ? '충돌 등록' : '문서 갱신'}
             </span>
+            {(!review.sourceVersion || review.sourceVersion !== note?.currentVersion) && <span className="text-xs text-error">{review.sourceVersion ? '근거 메모 변경' : '비교 기준 없음'} · 현재 메모로 다시 분석하세요</span>}
             {topic && <span className="text-[10px] text-outline">기준 r{review.baseRevision} · 현재 r{topic.revision}</span>}
             {topic && review.baseRevision !== topic.revision && !conflict && <span className="rounded bg-red-50 px-2 py-1 text-[9px] font-bold text-error">재분석 필요</span>}
           </div>
@@ -63,7 +64,7 @@ export function KnowledgeReviewCard({ review, note, topic, busy, onSave, onResol
         <div className="flex gap-2">
           <button onClick={() => { setExpanded(true); setEditing((value) => !value); }} disabled={busy} className="flex items-center gap-1 rounded-lg px-3 py-2 text-[10px] font-bold text-on-surface-variant hover:bg-surface-container"><Edit3 size={13} />{editing ? '닫기' : '수정'}</button>
           <button onClick={() => void onResolve(review.id, 'reject')} disabled={busy} className="flex items-center gap-1 rounded-lg px-3 py-2 text-[10px] font-bold text-on-surface-variant hover:bg-surface-container"><X size={13} />보류</button>
-          <button onClick={() => void onResolve(review.id, 'accept')} disabled={busy || !expanded || (!!topic && !conflict && review.baseRevision !== topic.revision)} title={expanded ? undefined : '변경 내용을 먼저 확인해 주세요'} className="flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{conflict ? '충돌함에 등록' : '반영'}</button>
+          <button onClick={() => void onResolve(review.id, 'accept')} disabled={busy || !expanded || !review.sourceVersion || review.sourceVersion !== note?.currentVersion || (!!topic && review.baseRevision !== topic.revision)} title={expanded ? undefined : '변경 내용을 먼저 확인해 주세요'} className="flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{conflict ? '충돌함에 등록' : '반영'}</button>
         </div>
       </div>
 

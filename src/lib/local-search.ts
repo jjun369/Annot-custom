@@ -72,7 +72,7 @@ async function canonicalRecords(): Promise<SearchRecord[]> {
       const note = currentNote(original, source);
       return { kind: 'note', id: note.id, title: note.title || note.sourceName,
         provenance: knowledgeProvenanceLabel(note.provenance?.kind), text: note.rawText,
-        version: note.updatedAt, documentIds: noteDocuments.get(note.id), tags: source?.tags };
+        version: note.updatedAt, documentIds: noteDocuments.get(note.id), tags: source?.tags ?? original.initialTags };
     }),
     ...knowledge.topics.map((topic): SearchRecord => ({ kind: 'topic', id: topic.id,
       title: topic.title, provenance: knowledgeProvenanceLabel(topic.provenance?.kind),

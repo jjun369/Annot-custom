@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { CheckCircle2, Database, Download, FolderOpen, FolderSync, Loader2, LogIn, Palette, RefreshCw, RotateCcw, Server, Smartphone, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Database, Download, FolderOpen, FolderSync, Loader2, LogIn, Monitor, Moon, Palette, RefreshCw, RotateCcw, Server, Smartphone, Sun, Trash2, Type, Upload } from 'lucide-react';
 import { DEFAULT_AI_PROVIDER } from '@/lib/ai-providers/config';
 import { AUTO_MODEL_ID, getAutoModelLabel } from '@/lib/ai-providers/model-policy';
 import {
@@ -22,6 +22,7 @@ import { MobileKnowledgeShelf, type MobileKnowledgeShelfItem } from '@/component
 import { APP_VERSION } from '@/lib/app-info';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { DEEPSEEK_WEB_URL } from '@/lib/deepseek-web-bridge';
+import { useDisplayPreferences, type DisplayTheme } from '@/components/common/DisplayPreferences';
 
 interface ProviderStatus {
   provider: AIProvider;
@@ -99,6 +100,7 @@ function maskAccountIdentifier(value: string): string {
 
 export default function SettingsPage() {
   const { confirm, notify } = useFeedback();
+  const { preferences: displayPreferences, update: updateDisplayPreferences } = useDisplayPreferences();
   const [savedProvider, setSavedProvider] = useState<AIProvider>(DEFAULT_AI_PROVIDER);
   const [candidateProvider, setCandidateProvider] = useState<AIProvider>(DEFAULT_AI_PROVIDER);
   const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
@@ -569,6 +571,14 @@ export default function SettingsPage() {
     }
   };
 
+  const updateDisplay = async (updates: Parameters<typeof updateDisplayPreferences>[0]) => {
+    try {
+      await updateDisplayPreferences(updates);
+    } catch {
+      notify('화면 설정을 저장하지 못했습니다. 다시 시도해 주세요.', 'error');
+    }
+  };
+
   const restoreTrash = async (id: string) => {
     const res = await fetch('/api/library/trash', {
       method: 'PATCH',
@@ -604,6 +614,55 @@ export default function SettingsPage() {
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-on-surface">PageDock 설정</h1>
           <p className="mt-2 text-sm text-on-surface-variant">AI 연결, 리서치 자료 공급자, 라이브러리와 화면 환경을 관리합니다.</p>
         </div>
+
+        <section className="mb-8">
+          <div className="mb-3 flex items-center gap-2 px-1">
+            <Palette size={16} strokeWidth={2} className="text-on-surface-variant" />
+            <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-on-surface-variant">화면과 읽기</h2>
+          </div>
+          <div className="space-y-5 rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-5 shadow-sm">
+            <fieldset>
+              <legend className="text-sm font-semibold text-on-surface">화면 테마</legend>
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">이 PC의 화면 설정에 저장하며 Library 백업에는 포함하지 않습니다.</p>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {([
+                  ['system', '시스템', Monitor],
+                  ['light', '라이트', Sun],
+                  ['dark', '다크', Moon],
+                ] as const).map(([value, label, Icon]) => (
+                  <button key={value} type="button" aria-pressed={displayPreferences.theme === value} onClick={() => void updateDisplay({ theme: value as DisplayTheme })}
+                    className={`flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${displayPreferences.theme === value ? 'border-primary bg-primary-container text-primary' : 'border-outline-variant/30 text-on-surface-variant hover:bg-surface-container'}`}>
+                    <Icon size={14} aria-hidden="true" />{label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="border-t border-outline-variant/20 pt-4">
+              <div className="flex items-start gap-2">
+                <Type size={15} className="mt-0.5 text-on-surface-variant" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-on-surface">긴 노트 글자와 줄 간격</p>
+                  <p className="mt-1 text-xs leading-5 text-on-surface-variant">기본 16px · 1.75배. 표와 코드는 필요한 경우 가로로 이동해 읽습니다.</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-xs font-medium text-on-surface-variant" htmlFor="note-font-size">
+                      글자 {displayPreferences.noteFontSize}px
+                      <input id="note-font-size" aria-label="긴 노트 글자 크기" type="range" min={14} max={20} step={1} value={displayPreferences.noteFontSize}
+                        onChange={(event) => void updateDisplay({ noteFontSize: Number(event.target.value) })} className="accent-primary" />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-on-surface-variant" htmlFor="note-line-height">
+                      줄 간격
+                      <select id="note-line-height" value={displayPreferences.noteLineHeight} onChange={(event) => void updateDisplay({ noteLineHeight: Number(event.target.value) as 1.5 | 1.75 | 2 })}
+                        className="rounded-lg border border-outline-variant/30 bg-surface px-2 py-1.5 text-xs text-on-surface">
+                        <option value={1.5}>1.5</option><option value={1.75}>1.75</option><option value={2}>2.0</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* AI Provider */}
         <section className="mb-8">

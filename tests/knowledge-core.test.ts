@@ -334,3 +334,24 @@ describe('knowledge provenance and human review attention', () => {
     expect(store.normalizeKnowledgeSourceAnchors([{ id: 'bad', scope: 'selection', page: 0 }])).toBeUndefined();
   });
 });
+
+test('memo edits preserve one session boundary and prevent stale approvals', async () => {
+  const { memoDetail, updateStudioSource } = await import('@/lib/sources-studio');
+  const note = await store.captureKnowledgeNote('한글 본문 · 승인 경계');
+  const [review] = await store.saveKnowledgeProposals(note.id, {
+    title: '제안', summary: '이전 요약', proposals: [{
+      kind: 'create', title: '검토', topicId: '', rationale: '', conflictSummary: '',
+      proposedSummary: '', proposedBodyMarkdown: '검토할 본문', sourceClaims: [],
+    }],
+  });
+  const first = (await memoDetail(note.id))!.source;
+  const edit = (expectedUpdatedAt:string, text:string) => updateStudioSource({id:first.id, expectedUpdatedAt, text, session:'session'});
+  const second = await edit(first.updatedAt, '편집본');
+  await expect(edit(first.updatedAt, '동시 편집')).rejects.toThrow(/갱신/);
+  await edit(second.updatedAt, '최종본');
+  expect((await memoDetail(note.id))!.history).toHaveLength(1);
+  expect((await memoDetail(note.id))!.note.summary).toBe('');
+  await expect(store.resolveKnowledgeReview(review.id, 'accept')).rejects.toThrow(/근거/);
+  await store.resolveKnowledgeReview(review.id, 'reject');
+  expect((await store.getKnowledgeNote(note.id))!.rawText).toBe(note.rawText);
+});

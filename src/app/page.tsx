@@ -445,6 +445,19 @@ export default function AppPage() {
           const nextTree = data as TreeNode;
           const search = window.location.search;
           const params = new URLSearchParams(search);
+          // A fresh Tauri launch has a new loopback port. Explicit links always win.
+          let visited = true;
+          try { visited = !!sessionStorage.getItem('pagedock:visited'); } catch { /* Browser privacy settings. */ }
+          if (!search && !visited && !document.referrer.startsWith(location.origin + '/')) {
+            const view = await fetch('/api/notes/view', {cache:'no-store'}).then((response) => response.json()).catch(() => null);
+            if (cancelled) return;
+            if (view?.last === 'notes' || (view?.existing === false && !nextTree.children?.length)) {
+              location.replace('/notes');
+              return;
+            }
+          }
+          try { sessionStorage.setItem('pagedock:visited','1'); } catch { /* Optional hint only. */ }
+          void fetch('/api/notes/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({last:'library'})}).catch(() => undefined);
           const requestedPdfPath = params.get('pdf');
           const requestedDocumentId = params.get('doc');
           const sourceNavigation = parseKnowledgeReaderNavigation(search);

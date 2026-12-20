@@ -892,14 +892,14 @@ export default function KnowledgePage() {
                     </button>
                     {open && <div className="mt-3 border-t border-outline-variant/20 pt-2">
                       <button type="button" onClick={() => setEditingNoteId(note.id)} className="mb-3 rounded-lg border border-primary/30 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container">메모 수정</button>
-                      <KnowledgeNoteText text={note.rawText} sourceName={note.sourceName} />
+                      <MemoReading notes={data.notes} topics={data.topics} note={note} />
                       <KnowledgeNoteAttachments note={note} />
                       {note.error && <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-error">{note.error}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
                         {processingId === note.id && !batchProgress ? <button type="button" onClick={cancelCurrent} className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-error">즉시 취소</button>
                           : <button type="button" onClick={() => void processOne(note.id)} title={processHint} disabled={!canProcessKnowledge || !!processingId || !!batchProgress} className="rounded-lg bg-primary-container px-2.5 py-1.5 text-xs font-semibold text-primary disabled:opacity-40">{note.status === 'error' ? '원격 AI로 다시 정리' : '원격 AI로 정리'}</button>}
                       </div>
-                      {!processingId && !batchProgress && <NoteRecordActions id={note.id} onTrash={async () => {
+                      {!processingId && !batchProgress && <NoteRecordActions topics={data.topics} id={note.id} onTrash={async () => {
                         setOpenedInboxNoteId(null);
                         await refresh();
                       }} onFinish={async (topicId) => {
@@ -975,9 +975,9 @@ export default function KnowledgePage() {
                   <section className="mt-5 rounded-xl bg-surface-container-low p-4">
                     <h4 className="text-xs font-bold">저장된 메모 본문</h4>
                     <button type="button" onClick={() => setEditingNoteId(note.id)} className="mb-3 rounded-lg border border-primary/30 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container">메모 수정</button>
-                    <KnowledgeNoteText key={note.id} text={note.rawText} sourceName={note.sourceName} />
+                    <MemoReading notes={data.notes} topics={data.topics} key={note.id} note={note} />
                     <KnowledgeNoteAttachments note={note} />
-                    <NoteRecordActions key={`actions:${note.id}`} id={note.id} onTrash={async () => {
+                    <NoteRecordActions topics={data.topics} key={`actions:${note.id}`} id={note.id} onTrash={async () => {
                       setSelectedSourceNoteId(null);
                       setView('inbox');
                       await refresh();
@@ -998,4 +998,23 @@ export default function KnowledgePage() {
       {splitPreview && <KnowledgeSplitDialog sourceName={splitPreview.sourceName} charCount={splitPreview.charCount} segments={splitPreview.segments} warnings={splitPreview.warnings} allowSingle={splitPreview.charCount <= 100_000} busy={splitBusy} onCancel={() => { if (!splitBusy) { setSplitPreview(null); setManualQueue([]); } }} onImport={(mode) => void importSplitPreview(mode)} />}
     </main>
   );
+}
+
+function MemoReading({note,notes,topics}: {note: import('@/lib/knowledge-store').KnowledgeNote;notes:{id:string}[];topics:{id:string}[]}) {
+  const marker = '## Sources/Studio 참조 선반 (출처 표기이며 주장 검증 완료를 뜻하지 않음)\n';
+  const [body, tail, extra] = note.rawText.split(marker);
+  const legacy = !note.studioDraft && note.sourceName.startsWith('Studio · ') && extra === undefined &&
+    (!body || body.endsWith('\n\n')) && tail && tail.split('\n').every((line) =>
+      /^- .+ · .+ · (?:.+ · )?(?:knowledge|research|wiki|draft):[\w-]+(?: · (?:document [\w-]+ )?p\.\d+)?$/.test(line) || /^  > .+/.test(line)) && tail.startsWith('- ');
+  return <>
+    <KnowledgeNoteText text={legacy ? body : note.rawText} sourceName={note.sourceName} />
+    {legacy && <details><summary>저장된 원문 · 기존 출처 포함</summary><pre className="whitespace-pre-wrap">{note.rawText}</pre></details>}
+    {note.summaryVersion && <p className="text-xs text-outline">AI 요약 기준 {note.summaryVersion.slice(0,8)} {note.summaryVersion !== note.currentVersion && '· 메모 변경, 재검토 필요'}</p>}
+    {!!note.studioDraft?.references.length && <details className="mt-3 text-sm"><summary>출처 {note.studioDraft.references.length}개 · 초안 r{note.studioDraft.revision}</summary>{note.studioDraft.references.map((ref,i) => {
+      const [kind,id] = ref.sourceId.split(':');
+      const href = kind === 'knowledge' && notes.some((item) => item.id === id) ? '/knowledge?note=' + encodeURIComponent(id)
+        : kind === 'wiki' && topics.some((item) => item.id === id) ? '/knowledge?topic=' + encodeURIComponent(id)
+        : kind === 'research' ? '/sources?source=' + encodeURIComponent(ref.sourceId) : '';
+      return <blockquote className="my-3 border-l-2 border-primary pl-3" key={i}><strong>{ref.title}</strong><p>{ref.sourceUpdatedAt}</p><p className="whitespace-pre-wrap">{ref.excerpt}</p>{href ? <a className="text-primary underline" href={href}>현재 원문 열기</a> : <span>원문 확인 불가</span>}</blockquote>; })}</details>}
+  </>;
 }

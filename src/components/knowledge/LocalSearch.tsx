@@ -1,9 +1,10 @@
 'use client';
 
+import { rememberSearch, previousSearch } from '@/components/common/SearchReturn';
 import { useEffect, useRef, useState } from 'react';
 import { LOCAL_SEARCH_KINDS, type LocalSearchHit, type LocalSearchKind, type LocalSearchResult } from '@/lib/local-search-types';
 
-export function LocalSearch({ onOpen, inDialog = false }: { onOpen: (hit: LocalSearchHit, signal: AbortSignal) => Promise<void>; inDialog?: boolean }) {
+export function LocalSearch({ onOpen, inDialog = false, beforeOpen }: { beforeOpen?: () => Promise<boolean>; onOpen: (hit: LocalSearchHit, signal: AbortSignal) => Promise<void>; inDialog?: boolean }) {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<LocalSearchKind | ''>('');
   const [composing, setComposing] = useState(false);
@@ -18,6 +19,17 @@ export function LocalSearch({ onOpen, inDialog = false }: { onOpen: (hit: LocalS
   const selection = useRef<AbortController | null>(null);
   const rebuildRequest = useRef<AbortController | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const restore = () => {
+      const state = previousSearch();
+      if (state && state.dialog === inDialog) {
+        setQuery(state.query); setKind(state.kind); setCursor(state.cursor); setOpen(true);
+      }
+    };
+    const handle = window.setTimeout(restore,0);
+    window.addEventListener('pageshow',restore);
+    return () => { window.clearTimeout(handle); window.removeEventListener('pageshow',restore); };
+  }, [inDialog]);
   const needle = query.trim();
   const key = JSON.stringify([needle, kind, generation, cursor]);
   const current = open && !composing && needle && result?.key === key ? result : undefined;
@@ -51,6 +63,7 @@ export function LocalSearch({ onOpen, inDialog = false }: { onOpen: (hit: LocalS
   }
 
   async function openHit(hit: LocalSearchHit) {
+    if (beforeOpen && !(await beforeOpen())) return;
     clearSelection();
     const controller = new AbortController();
     selection.current = controller;
@@ -63,6 +76,7 @@ export function LocalSearch({ onOpen, inDialog = false }: { onOpen: (hit: LocalS
       const body = await response.json();
       if (!response.ok) throw new Error(body.error);
       if (controller.signal.aborted) return;
+      if (body.href || inDialog || hit.kind === 'draft' || hit.kind === 'source') rememberSearch(needle, kind, cursor, hit, inDialog);
       if (typeof body.href === 'string' && /^(?:\/\?|\/(?:research|office)\?)/.test(body.href)) window.location.assign(body.href);
       else await onOpen(hit, controller.signal);
     } catch (error) {

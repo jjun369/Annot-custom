@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     if (!latest || latest.rawText !== note.rawText || latest.title !== note.title) {
       return NextResponse.json({ error: '정리 중 메모가 변경되었습니다. 현재 내용으로 다시 정리해 주세요.' }, { status: 409 });
     }
-    const reviews = await saveKnowledgeProposals(note.id, analysis);
+    const reviews = await saveKnowledgeProposals(note.id, analysis, { note, topics: candidates });
     return NextResponse.json({ analysis, reviews });
   } catch (error) {
     if (error instanceof KnowledgeModelSelectionError) {
@@ -61,6 +61,7 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error && error.name === 'TimeoutError'
       ? 'AI 정리가 제한시간을 넘겨 중지되었습니다. 다시 시도해 주세요.'
       : error instanceof Error ? error.message : '메모를 분석하지 못했습니다.';
+    if (message.includes('근거가 변경')) return NextResponse.json({error:message},{status:409});
     if (noteId) {
       try {
         if (error instanceof Error && error.name === 'AbortError') await resetKnowledgeNoteToInbox(noteId);

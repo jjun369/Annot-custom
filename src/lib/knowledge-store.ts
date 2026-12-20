@@ -1,3 +1,4 @@
+import { serializeNotes } from '@/lib/note-write';
 import { createHash, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
@@ -52,6 +53,11 @@ export interface KnowledgeImageAttachment {
 }
 
 export interface KnowledgeNote {
+  requestId?: string;
+  summaryVersion?: string;
+  currentVersion?: string;
+  initialTags?: string[];
+  studioDraft?: { id: string; revision: number; references: import('./sources-studio').StudioReference[] };
   id: string;
   rawText: string;
   sourceName: string;
@@ -134,6 +140,7 @@ export interface KnowledgeReview extends KnowledgeProposal {
   id: string;
   noteId: string;
   baseRevision: number;
+  sourceVersion?: string;
   status: KnowledgeReviewStatus;
   contextWarnings: string[];
   createdAt: string;
@@ -163,6 +170,10 @@ export interface KnowledgeSnapshot {
 }
 
 export interface CaptureKnowledgeInput {
+  initialTags?: string[];
+  requestId?: string;
+  title?: string;
+  studioDraft?: KnowledgeNote['studioDraft'];
   text: string;
   sourceName?: string;
   provenance?: KnowledgeProvenance;
@@ -326,6 +337,10 @@ function normalizeStore(value: unknown): KnowledgeSnapshot {
     const rawText = String(note.rawText ?? '');
     return {
       id: String(note.id ?? randomUUID()),
+      ...(Array.isArray(note.initialTags) ? { initialTags: stringArray(note.initialTags) } : {}),
+      ...(typeof note.requestId === 'string' ? { requestId: note.requestId } : {}),
+      ...(typeof note.summaryVersion === 'string' ? { summaryVersion: note.summaryVersion } : {}),
+      ...(Array.isArray(asRecord(note.studioDraft).references) ? { studioDraft: note.studioDraft as KnowledgeNote['studioDraft'] } : {}),
       rawText,
       sourceName: String(note.sourceName ?? '직접 입력'),
       contentHash: String(note.contentHash ?? hashKnowledgeText(rawText.trim())),
@@ -410,6 +425,7 @@ function normalizeStore(value: unknown): KnowledgeSnapshot {
     return {
       id: String(review.id ?? randomUUID()),
       noteId: String(review.noteId ?? ''),
+      ...(typeof review.sourceVersion === 'string' ? { sourceVersion: review.sourceVersion } : {}),
       baseRevision: Number(review.baseRevision ?? topicRevision.get(topicId) ?? 0),
       kind: ['create', 'update', 'conflict'].includes(String(review.kind))
         ? String(review.kind) as KnowledgeReviewKind
@@ -580,7 +596,7 @@ async function writeRevisionTrash(trash: KnowledgeRevisionTrashSnapshot): Promis
 
 async function runKnowledgeWrite<T>(operation: () => Promise<T>): Promise<T> {
   let result!: T;
-  const queued = writeQueue.then(async () => { result = await operation(); });
+  const queued = serializeNotes(async () => { result = await operation(); });
   writeQueue = queued.catch(() => undefined);
   await queued;
   return result;
@@ -588,7 +604,7 @@ async function runKnowledgeWrite<T>(operation: () => Promise<T>): Promise<T> {
 
 async function mutateStore<T>(mutation: (store: KnowledgeSnapshot) => T | Promise<T>): Promise<T> {
   let result!: T;
-  const operation = writeQueue.then(async () => {
+  const operation = serializeNotes(async () => {
     const loaded = await readStore();
     const before = structuredClone(loaded.store);
     result = await mutation(loaded.store);
@@ -603,6 +619,11 @@ async function mutateStore<T>(mutation: (store: KnowledgeSnapshot) => T | Promis
   writeQueue = operation.catch(() => undefined);
   await operation;
   return result;
+}
+
+// Only use from a serialized Studio write to avoid waiting on ourselves.
+export async function readActiveNoteDuringWrite(id: string) {
+  return (await readStore()).store.notes.find((note) => note.id === id && !note.trashedAt);
 }
 
 export async function getKnowledgeSnapshot(options: { includeTrashed?: boolean } = {}): Promise<KnowledgeSnapshot> {
@@ -636,15 +657,16 @@ export async function captureKnowledgeNotes(inputs: CaptureKnowledgeInput[]): Pr
   });
   if (invalidAttachments) throw new Error('이미지 메모 참조가 올바르지 않습니다. 이미지를 다시 추가해 주세요.');
   const prepared = inputs.map((input) => ({
-    text: input.text.trim(),
+    initialTags: input.initialTags, requestId: input.requestId, title: input.title, studioDraft: input.studioDraft,
+    text: input.requestId ? input.text : input.text.trim(),
     sourceName: input.sourceName?.trim() || '직접 입력',
     provenance: normalizeKnowledgeProvenance(input.provenance),
     sourceAnchors: normalizeKnowledgeSourceAnchors(input.sourceAnchors),
     attachments: normalizeKnowledgeImageAttachments(input.attachments),
-  })).filter((input) => input.text.length > 0);
+  })).filter((input) => input.text.trim().length > 0);
   if (!prepared.length) throw new Error('메모 내용이 비어 있습니다.');
-  if (prepared.some((input) => input.text.length > 100_000)) {
-    throw new Error('메모 파일 하나의 최대 크기는 100,000자입니다.');
+  if (prepared.some((input) => input.text.length > (input.requestId ? 200_000 : 100_000))) {
+    throw new Error('메모 파일은 100,000자, 직접 작성한 메모는 200,000자까지 저장할 수 있습니다.');
   }
 
   return await mutateStore((store) => {
@@ -652,8 +674,8 @@ export async function captureKnowledgeNotes(inputs: CaptureKnowledgeInput[]): Pr
     const duplicates: CaptureKnowledgeResult['duplicates'] = [];
     const knownHashes = new Map(store.notes.map((note) => [note.contentHash, note]));
     for (const input of prepared) {
-      const contentHash = hashKnowledgeCapture(input.text, input.attachments);
-      const duplicate = knownHashes.get(contentHash);
+      const contentHash = hashKnowledgeCapture(input.text.trim(), input.attachments);
+      const duplicate = (input.requestId && store.notes.find((entry) => entry.requestId === input.requestId)) || knownHashes.get(contentHash);
       if (duplicate) {
         duplicates.push({ sourceName: input.sourceName, existingNoteId: duplicate.id, ...(duplicate.trashedAt ? { trashed: true } : {}) });
         continue;
@@ -661,10 +683,13 @@ export async function captureKnowledgeNotes(inputs: CaptureKnowledgeInput[]): Pr
       const createdAt = timestamp();
       const note: KnowledgeNote = {
         id: randomUUID(),
+        ...(input.initialTags ? { initialTags: input.initialTags } : {}),
+        ...(input.requestId ? { requestId: input.requestId } : {}),
+        ...(input.studioDraft ? { studioDraft: input.studioDraft } : {}),
         rawText: input.text,
         sourceName: input.sourceName,
         contentHash,
-        title: input.text.split(/\r?\n/, 1)[0].slice(0, 80),
+        title: input.title?.trim() || input.text.split(/\r?\n/, 1)[0].slice(0, 80),
         summary: '',
         status: 'inbox',
         ...(input.provenance ? { provenance: input.provenance } : {}),
@@ -716,14 +741,26 @@ export async function resetKnowledgeNoteToInbox(id: string): Promise<void> {
   });
 }
 
+export function noteVersion(note: KnowledgeNote) {
+  return hashKnowledgeText(JSON.stringify([note.id, note.title, note.rawText, note.attachments, note.sourceAnchors, note.studioDraft]));
+}
+
+async function currentVersion(note: KnowledgeNote) {
+  const { readOverlayForApproval } = await import('./sources-studio');
+  return noteVersion(await readOverlayForApproval(note));
+}
+
 export async function saveKnowledgeProposals(
   noteId: string,
   analysis: { title: string; summary: string; proposals: KnowledgeProposal[]; contextWarnings?: string[] },
+  base?: { note: KnowledgeNote; topics: KnowledgeTopic[] },
 ): Promise<KnowledgeReview[]> {
   if (!analysis.proposals.length) throw new Error('AI가 변경안을 만들지 못했습니다.');
-  return await mutateStore((store) => {
+  return await mutateStore(async (store) => {
     const note = store.notes.find((item) => item.id === noteId);
     if (!note || note.trashedAt) throw new Error('활성 메모를 찾을 수 없습니다.');
+    const sourceVersion = await currentVersion(note);
+    if (base && noteVersion(base.note) !== sourceVersion) throw new Error('근거가 변경되었습니다. 다시 분석해 주세요.');
     store.reviews = store.reviews.filter((review) => review.noteId !== noteId || review.status !== 'pending');
     const createdAt = timestamp();
     const reviews = analysis.proposals.map((proposal): KnowledgeReview => {
@@ -732,13 +769,14 @@ export async function saveKnowledgeProposals(
         ...proposal,
         id: randomUUID(),
         noteId,
-        baseRevision: topic?.revision ?? 0,
+        sourceVersion,
+        baseRevision: (base ? base.topics.find((item) => item.id === proposal.topicId) : topic)?.revision ?? 0,
         status: 'pending',
         contextWarnings: [...(analysis.contextWarnings ?? [])],
         createdAt,
       };
     });
-    note.title = analysis.title.trim() || note.title;
+    note.summaryVersion = sourceVersion;
     note.summary = analysis.summary.trim();
     note.status = 'review';
     delete note.error;
@@ -790,12 +828,16 @@ function topicRevision(
   };
 }
 
-export async function publishFinishedKnowledgeNote(noteId: string, current?: Pick<KnowledgeNote, 'title' | 'rawText'>): Promise<KnowledgeTopic> {
-  return mutateStore((store) => {
+export async function publishFinishedKnowledgeNote(noteId: string, current?: Pick<KnowledgeNote, 'title' | 'rawText'>, createNew = false): Promise<KnowledgeTopic> {
+  return mutateStore(async (store) => {
     const note = store.notes.find((item) => item.id === noteId && !item.trashedAt);
     if (!note) throw new Error('활성 메모를 찾을 수 없습니다.');
     const existing = store.topics.find((topic) => topic.sourceNoteIds.includes(noteId));
-    if (existing) return existing;
+    if (existing && !createNew) return existing;
+    const { readOverlayForApproval } = await import('./sources-studio');
+    const latest = await readOverlayForApproval(note);
+    if (current && (latest.title !== current.title || latest.rawText !== current.rawText)) throw new Error('현재 메모가 변경되었습니다. 다시 확인해 주세요.');
+    current = latest;
     if (store.reviews.some((review) => review.noteId === noteId && review.status === 'pending')) {
       throw new Error('이 메모의 검토 대기 제안을 먼저 확인해 주세요.');
     }
@@ -803,7 +845,7 @@ export async function publishFinishedKnowledgeNote(noteId: string, current?: Pic
     const now = timestamp();
     const title = (current?.title ?? note.title).replace(/^#{1,6}\s+/, '').trim() || note.sourceName;
     const topic: KnowledgeTopic = {
-      id, title, slug: slugify(title, id.slice(0, 8)), summary: current && current.rawText !== note.rawText ? '' : note.summary, bodyMarkdown: current?.rawText ?? note.rawText,
+      id, title, slug: slugify(title, id.slice(0, 8)), summary: latest.summary, bodyMarkdown: current?.rawText ?? note.rawText,
       sourceNoteIds: [note.id], revision: 1, revisions: [], createdAt: now, updatedAt: now,
       ...(note.provenance ? { provenance: structuredClone(note.provenance) } : {}),
     };
@@ -820,7 +862,7 @@ export async function resolveKnowledgeReview(
   reviewId: string,
   decision: 'accept' | 'reject',
 ): Promise<{ review: KnowledgeReview; topic?: KnowledgeTopic; conflict?: KnowledgeConflict }> {
-  return await mutateStore((store) => {
+  return await mutateStore(async (store) => {
     const review = store.reviews.find((item) => item.id === reviewId);
     if (!review) throw new Error('검토 항목을 찾을 수 없습니다.');
     if (review.status !== 'pending') throw new Error('이미 처리된 검토 항목입니다.');
@@ -831,9 +873,12 @@ export async function resolveKnowledgeReview(
     let topic: KnowledgeTopic | undefined;
     let conflict: KnowledgeConflict | undefined;
     if (decision === 'accept') {
+      if (!review.sourceVersion) throw new Error('비교 기준 없음 · 현재 메모로 다시 분석해 주세요.');
+      if (!note || review.sourceVersion !== await currentVersion(note)) throw new Error('근거 메모의 제목·본문 또는 첨부가 변경되었습니다. 다시 분석해 주세요.');
       topic = review.topicId ? store.topics.find((item) => item.id === review.topicId) : undefined;
       if (review.kind !== 'create' && !topic) throw new Error('변경 대상 위키 문서를 찾을 수 없습니다.');
 
+      if (topic && topic.revision !== review.baseRevision) throw new Error('대상 문서의 revision이 변경되었습니다. 다시 분석해 주세요.');
       if (review.kind === 'conflict' && topic) {
         conflict = {
           id: randomUUID(),

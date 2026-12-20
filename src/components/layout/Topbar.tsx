@@ -5,6 +5,7 @@ import { Search, MessageSquare, PanelRightOpen, X, Loader2, FileText } from 'luc
 import { useWorkspace } from '@/lib/workspace-store';
 import { PaperMetadata, TreeNode } from '@/types';
 import { AppHeader } from '@/components/layout/AppHeader';
+import { previousSearch } from '@/components/common/SearchReturn';
 import { LocalSearch } from '@/components/knowledge/LocalSearch';
 import Link from 'next/link';
 
@@ -40,7 +41,9 @@ export function Topbar() {
   };
 
   useEffect(() => {
+    const restore = window.setTimeout(() => { if (previousSearch()?.dialog) setSearchOpen(true); }, 0);
     const handleShortcut = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen(true);
@@ -48,7 +51,7 @@ export function Topbar() {
       if (event.key === 'Escape') setSearchOpen(false);
     };
     window.addEventListener('keydown', handleShortcut);
-    return () => window.removeEventListener('keydown', handleShortcut);
+    return () => { window.clearTimeout(restore); window.removeEventListener('keydown', handleShortcut); };
   }, []);
 
   useEffect(() => {

@@ -7,52 +7,173 @@
   --font-serif: Georgia, 'Noto Serif KR', serif;
 
   /* Surface Hierarchy */
-  --color-surface: #f8f7f4;
-  --color-surface-dim: #e6e8e5;
-  --color-surface-container-lowest: #fffefb;
-  --color-surface-container-low: #f2f3f0;
-  --color-surface-container: #e8ebe7;
-  --color-surface-container-high: #e0e4df;
-  --color-surface-container-highest: #d8ddd7;
+  --color-surface: var(--theme-surface);
+  --color-surface-dim: var(--theme-surface-dim);
+  --color-surface-container-lowest: var(--theme-surface-container-lowest);
+  --color-surface-container-low: var(--theme-surface-container-low);
+  --color-surface-container: var(--theme-surface-container);
+  --color-surface-container-high: var(--theme-surface-container-high);
+  --color-surface-container-highest: var(--theme-surface-container-highest);
 
   /* Primary */
-  --color-primary: #47796f;
-  --color-primary-dim: #3b675f;
-  --color-on-primary: #ffffff;
-  --color-primary-container: #dcece5;
+  --color-primary: var(--theme-primary);
+  --color-primary-dim: var(--theme-primary-dim);
+  --color-on-primary: var(--theme-on-primary);
+  --color-primary-container: var(--theme-primary-container);
 
   /* Secondary */
-  --color-secondary: #5d5f65;
-  --color-on-secondary: #ffffff;
-  --color-secondary-container: #e3e5ea;
+  --color-secondary: var(--theme-secondary);
+  --color-on-secondary: var(--theme-on-secondary);
+  --color-secondary-container: var(--theme-secondary-container);
 
   /* Tertiary / Highlight */
-  --color-tertiary-fixed: #c98d42;
-  --color-on-tertiary-fixed: #3a2e00;
+  --color-tertiary-fixed: var(--theme-tertiary-fixed);
+  --color-on-tertiary-fixed: var(--theme-on-tertiary-fixed);
+  --color-tertiary-container: var(--theme-tertiary-container);
 
   /* Errors stay distinct from study states. */
-  --color-error: #a6514d;
-  --color-error-container: #f6d8d4;
-  --color-on-error: #ffffff;
+  --color-error: var(--theme-error);
+  --color-error-container: var(--theme-error-container);
+  --color-on-error: var(--theme-on-error);
 
   /* Quiet, role-specific study states. Never rely on these colors alone. */
-  --color-study-unclear: #a8642d;
-  --color-study-unclear-container: #f7e4d0;
-  --color-study-resolved: #3f8068;
-  --color-study-resolved-container: #dcefe6;
-  --color-ai-reference: #665798;
-  --color-ai-reference-container: #e9e5f5;
+  --color-study-unclear: var(--theme-study-unclear);
+  --color-study-unclear-container: var(--theme-study-unclear-container);
+  --color-study-resolved: var(--theme-study-resolved);
+  --color-study-resolved-container: var(--theme-study-resolved-container);
+  --color-ai-reference: var(--theme-ai-reference);
+  --color-ai-reference-container: var(--theme-ai-reference-container);
 
   /* Text */
-  --color-on-surface: #283439;
-  --color-on-surface-variant: #6b7a82;
-  --color-outline: #8a969d;
-  --color-outline-variant: #c4cdd2;
+  --color-on-surface: var(--theme-on-surface);
+  --color-on-surface-variant: var(--theme-on-surface-variant);
+  --color-outline: var(--theme-outline);
+  --color-outline-variant: var(--theme-outline-variant);
 }
 
 :root {
   --background: #f8f7f4;
   --foreground: #283439;
+  --theme-surface: #f8f7f4;
+  --theme-surface-dim: #e6e8e5;
+  --theme-surface-container-lowest: #fffefb;
+  --theme-surface-container-low: #f2f3f0;
+  --theme-surface-container: #e8ebe7;
+  --theme-surface-container-high: #e0e4df;
+  --theme-surface-container-highest: #d8ddd7;
+  --theme-primary: #47796f;
+  --theme-primary-dim: #3b675f;
+  --theme-on-primary: #ffffff;
+  --theme-primary-container: #dcece5;
+  --theme-secondary: #5d5f65;
+  --theme-on-secondary: #ffffff;
+  --theme-secondary-container: #e3e5ea;
+  --theme-tertiary-fixed: #c98d42;
+  --theme-on-tertiary-fixed: #3a2e00;
+  --theme-tertiary-container: #f6e4ca;
+  --theme-error: #a6514d;
+  --theme-error-container: #f6d8d4;
+  --theme-on-error: #ffffff;
+  --theme-study-unclear: #a8642d;
+  --theme-study-unclear-container: #f7e4d0;
+  --theme-study-resolved: #3f8068;
+  --theme-study-resolved-container: #dcefe6;
+  --theme-ai-reference: #665798;
+  --theme-ai-reference-container: #e9e5f5;
+  --theme-on-surface: #283439;
+  --theme-on-surface-variant: #596970;
+  --theme-outline: #66777e;
+  --theme-outline-variant: #c4cdd2;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"],
+:root[data-theme="system"] {
+  color-scheme: light dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]),
+  :root[data-theme="system"],
+  :root[data-theme="dark"] {
+    --background: #15191c;
+    --foreground: #e1e7e9;
+    --theme-surface: #15191c;
+    --theme-surface-dim: #111517;
+    --theme-surface-container-lowest: #191e22;
+    --theme-surface-container-low: #1e2428;
+    --theme-surface-container: #252c31;
+    --theme-surface-container-high: #2b3439;
+    --theme-surface-container-highest: #354047;
+    --theme-primary: #78c6b3;
+    --theme-primary-dim: #5aa995;
+    --theme-on-primary: #10241e;
+    --theme-primary-container: #25423d;
+    --theme-secondary: #b8c0c5;
+    --theme-on-secondary: #20272b;
+    --theme-secondary-container: #343d42;
+    --theme-tertiary-fixed: #e4b46c;
+    --theme-on-tertiary-fixed: #38250a;
+    --theme-tertiary-container: #49371f;
+    --theme-error: #f19b91;
+    --theme-error-container: #492522;
+    --theme-on-error: #2a0b09;
+    --theme-study-unclear: #edb176;
+    --theme-study-unclear-container: #49351f;
+    --theme-study-resolved: #8dd0ad;
+    --theme-study-resolved-container: #203c31;
+    --theme-ai-reference: #c2b4f3;
+    --theme-ai-reference-container: #393252;
+    --theme-on-surface: #e1e7e9;
+    --theme-on-surface-variant: #a4afb7;
+    --theme-outline: #a4b2b8;
+    --theme-outline-variant: #354047;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="light"] {
+  --background: #f8f7f4;
+  --foreground: #283439;
+}
+
+:root[data-theme="dark"] {
+  --background: #15191c;
+  --foreground: #e1e7e9;
+  --theme-surface: #15191c;
+  --theme-surface-dim: #111517;
+  --theme-surface-container-lowest: #191e22;
+  --theme-surface-container-low: #1e2428;
+  --theme-surface-container: #252c31;
+  --theme-surface-container-high: #2b3439;
+  --theme-surface-container-highest: #354047;
+  --theme-primary: #78c6b3;
+  --theme-primary-dim: #5aa995;
+  --theme-on-primary: #10241e;
+  --theme-primary-container: #25423d;
+  --theme-secondary: #b8c0c5;
+  --theme-on-secondary: #20272b;
+  --theme-secondary-container: #343d42;
+  --theme-tertiary-fixed: #e4b46c;
+  --theme-on-tertiary-fixed: #38250a;
+  --theme-tertiary-container: #49371f;
+  --theme-error: #f19b91;
+  --theme-error-container: #492522;
+  --theme-on-error: #2a0b09;
+  --theme-study-unclear: #edb176;
+  --theme-study-unclear-container: #49351f;
+  --theme-study-resolved: #8dd0ad;
+  --theme-study-resolved-container: #203c31;
+  --theme-ai-reference: #c2b4f3;
+  --theme-ai-reference-container: #393252;
+  --theme-on-surface: #e1e7e9;
+  --theme-on-surface-variant: #a4afb7;
+  --theme-outline: #a4b2b8;
+  --theme-outline-variant: #354047;
 }
 
 body {
@@ -60,6 +181,85 @@ body {
   color: var(--foreground);
   font-family: system-ui, 'Segoe UI', 'Noto Sans KR', sans-serif;
 }
+
+/* Literal white utility surfaces are common in older screens. Keep those
+   surfaces attached to the role palette when the effective theme is dark. */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .bg-white,
+  :root:not([data-theme]) .bg-white { background-color: var(--theme-surface-container-lowest); }
+}
+:root[data-theme="dark"] .bg-white { background-color: var(--theme-surface-container-lowest); }
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] [class~="bg-amber-50"],
+  :root[data-theme="system"] [class~="bg-amber-100"],
+  :root[data-theme="system"] [class~="bg-amber-200"],
+  :root:not([data-theme]) [class~="bg-amber-50"],
+  :root:not([data-theme]) [class~="bg-amber-100"],
+  :root:not([data-theme]) [class~="bg-amber-200"] { background-color: var(--theme-study-unclear-container); }
+  :root[data-theme="system"] [class~="text-amber-700"],
+  :root[data-theme="system"] [class~="text-amber-800"],
+  :root[data-theme="system"] [class~="text-amber-900"],
+  :root[data-theme="system"] [class~="text-amber-950"],
+  :root:not([data-theme]) [class~="text-amber-700"],
+  :root:not([data-theme]) [class~="text-amber-800"],
+  :root:not([data-theme]) [class~="text-amber-900"],
+  :root:not([data-theme]) [class~="text-amber-950"] { color: var(--theme-study-unclear); }
+  :root[data-theme="system"] [class~="bg-emerald-50"],
+  :root[data-theme="system"] [class~="bg-emerald-100"],
+  :root[data-theme="system"] [class~="bg-emerald-200"],
+  :root:not([data-theme]) [class~="bg-emerald-50"],
+  :root:not([data-theme]) [class~="bg-emerald-100"],
+  :root:not([data-theme]) [class~="bg-emerald-200"] { background-color: var(--theme-study-resolved-container); }
+  :root[data-theme="system"] [class~="text-emerald-600"],
+  :root[data-theme="system"] [class~="text-emerald-700"],
+  :root[data-theme="system"] [class~="text-emerald-800"],
+  :root:not([data-theme]) [class~="text-emerald-600"],
+  :root:not([data-theme]) [class~="text-emerald-700"],
+  :root:not([data-theme]) [class~="text-emerald-800"] { color: var(--theme-study-resolved); }
+  :root[data-theme="system"] [class~="bg-red-50"],
+  :root[data-theme="system"] [class~="bg-rose-50"],
+  :root:not([data-theme]) [class~="bg-red-50"],
+  :root:not([data-theme]) [class~="bg-rose-50"] { background-color: var(--color-error-container); }
+  :root[data-theme="system"] [class~="text-red-700"],
+  :root[data-theme="system"] [class~="text-red-800"],
+  :root[data-theme="system"] [class~="text-rose-700"],
+  :root[data-theme="system"] [class~="text-rose-800"],
+  :root:not([data-theme]) [class~="text-red-700"],
+  :root:not([data-theme]) [class~="text-red-800"],
+  :root:not([data-theme]) [class~="text-rose-700"],
+  :root:not([data-theme]) [class~="text-rose-800"] { color: var(--color-error); }
+  :root[data-theme="system"] [class~="bg-[#fbfcfd]"],
+  :root:not([data-theme]) [class~="bg-[#fbfcfd]"] { background-color: var(--color-surface-container-low); }
+}
+:root[data-theme="dark"] [class~="bg-amber-50"],
+:root[data-theme="dark"] [class~="bg-amber-100"],
+:root[data-theme="dark"] [class~="bg-amber-200"] { background-color: var(--theme-study-unclear-container); }
+:root[data-theme="dark"] [class~="text-amber-700"],
+:root[data-theme="dark"] [class~="text-amber-800"],
+:root[data-theme="dark"] [class~="text-amber-900"],
+:root[data-theme="dark"] [class~="text-amber-950"] { color: var(--theme-study-unclear); }
+:root[data-theme="dark"] [class~="bg-emerald-50"],
+:root[data-theme="dark"] [class~="bg-emerald-100"],
+:root[data-theme="dark"] [class~="bg-emerald-200"] { background-color: var(--theme-study-resolved-container); }
+:root[data-theme="dark"] [class~="text-emerald-600"],
+:root[data-theme="dark"] [class~="text-emerald-700"],
+:root[data-theme="dark"] [class~="text-emerald-800"] { color: var(--theme-study-resolved); }
+:root[data-theme="dark"] [class~="bg-red-50"],
+:root[data-theme="dark"] [class~="bg-rose-50"] { background-color: var(--color-error-container); }
+:root[data-theme="dark"] [class~="text-red-700"],
+:root[data-theme="dark"] [class~="text-red-800"],
+:root[data-theme="dark"] [class~="text-rose-700"],
+:root[data-theme="dark"] [class~="text-rose-800"] { color: var(--color-error); }
+:root[data-theme="dark"] [class~="bg-[#fbfcfd]"] { background-color: var(--color-surface-container-low); }
+
+.pagedock-note-body {
+  max-width: 72ch;
+  font-size: var(--note-font-size, 16px);
+  line-height: var(--note-line-height, 1.75);
+}
+.pagedock-note-body :is(p, li, blockquote) { font-size: inherit; line-height: inherit; }
+.pagedock-note-body :is(table, pre) { max-width: 100%; overflow-x: auto; }
 
 :focus-visible {
   outline: 2px solid color-mix(in srgb, var(--color-primary) 70%, transparent);
@@ -160,6 +360,7 @@ body {
 
 .pdf-page-shell canvas {
   display: block;
+  filter: brightness(var(--pdf-paper-brightness, 1));
 }
 
 .pdf-page-shell .react-pdf__Page__textContent {
@@ -207,6 +408,13 @@ body {
 .pdf-highlight-box--unknown {
   background: rgba(226, 153, 87, 0.28);
   box-shadow: inset 0 0 0 1px rgba(168, 100, 45, 0.52);
+}
+
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  button, input, select, textarea { forced-color-adjust: auto; }
+  .pdf-highlight-box--selected { outline: 2px solid Highlight; }
+  .pdf-visual-region-box { border-color: Highlight; background: transparent; }
 }
 
 .pdf-visual-region-box {

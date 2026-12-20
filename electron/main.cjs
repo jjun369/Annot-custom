@@ -5,7 +5,7 @@ const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 
-const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createSafeLogger, installBrokenPipeHandlers } = require('./safe-console.cjs');
 
@@ -20,6 +20,7 @@ let serverProcess = null;
 let baseUrl = null;
 let isQuitting = false;
 let desktopToken = null;
+let displayTheme = 'system';
 const safeConsole = createSafeLogger(console);
 installBrokenPipeHandlers();
 
@@ -81,6 +82,57 @@ function getWindowIcon() {
   return isDevelopment
     ? path.join(__dirname, '..', 'build', 'icon.png')
     : path.join(process.resourcesPath, 'assets', 'icon.png');
+}
+
+function readStoredDisplayTheme() {
+  try {
+    const stored = JSON.parse(require('node:fs').readFileSync(path.join(app.getPath('userData'), 'display-preferences.json'), 'utf8'));
+    return stored?.theme === 'light' || stored?.theme === 'dark' ? stored.theme : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function applyDisplayTheme(theme) {
+  if (!['system', 'light', 'dark'].includes(theme)) throw new Error('화면 테마 값이 올바르지 않습니다.');
+  displayTheme = theme;
+  nativeTheme.themeSource = theme;
+  const backgroundColor = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors) ? '#15191c' : '#f8f7f4';
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.setBackgroundColor(backgroundColor);
+  }
+  return theme;
+}
+
+nativeTheme.on('updated', () => {
+  if (displayTheme === 'system') applyDisplayTheme('system');
+});
+
+function enableCancelableClose(window) {
+  let allowClose = false;
+  const requestClose = () => {
+    if (window.isDestroyed()) return;
+    void window.webContents.executeJavaScript(
+      "(()=>{const event=new Event('pagedock-close',{cancelable:true});if(window.dispatchEvent(event))window.dispatchEvent(new Event('pagedock-close-ready'));})();",
+    ).catch(() => undefined);
+  };
+  const onClose = (event) => {
+    if (allowClose) {
+      allowClose = false;
+      return;
+    }
+    event.preventDefault();
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', requestClose);
+    else requestClose();
+  };
+  const onCloseFinished = (event) => {
+    if (event.sender !== window.webContents) return;
+    allowClose = true;
+    window.close();
+  };
+  window.on('close', onClose);
+  ipcMain.on('pagedock:close-finished', onCloseFinished);
+  window.once('closed', () => ipcMain.removeListener('pagedock:close-finished', onCloseFinished));
 }
 
 function getFreePort() {
@@ -197,16 +249,18 @@ function createWindow(url) {
     minHeight: 640,
     title: 'PageDock',
     icon: windowIcon,
-    backgroundColor: '#f5f8f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191c' : '#f8f7f4',
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: [`--pagedock-theme=${displayTheme}`],
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+  enableCancelableClose(mainWindow);
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
@@ -215,7 +269,7 @@ function createWindow(url) {
         action: 'allow',
         overrideBrowserWindowOptions: {
           autoHideMenuBar: true,
-          backgroundColor: '#f5f8f7',
+          backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191c' : '#f8f7f4',
           webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
         },
       };
@@ -248,7 +302,7 @@ async function openDeepSeekWebWindow() {
     minHeight: 560,
     title: 'DeepSeek 웹 보조 · PageDock',
     icon: getWindowIcon(),
-    backgroundColor: '#f5f8f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191c' : '#f8f7f4',
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -342,9 +396,11 @@ async function openSideChatWindow(handoff) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: [`--pagedock-theme=${displayTheme}`],
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+  enableCancelableClose(window);
   sideChatWindow = window;
   sideChatWebController = createSideChatWebController({ window, WebContentsView, providers: SIDE_CHAT_WEB_PROVIDERS, partitions: SIDE_CHAT_WEB_PARTITIONS, isProviderUrl: isSideChatProviderUrl, openExternal: (url) => shell.openExternal(url) });
   window.once('ready-to-show', () => window.show());
@@ -395,6 +451,7 @@ function validateSideChatSourceJump(request) {
 }
 
 function configureDesktopIpc() {
+  ipcMain.handle('pagedock:display-theme-set', (_event, theme) => applyDisplayTheme(theme));
   ipcMain.handle('pagedock:select-directory', async () => {
     const options = {
       title: 'PageDock Library 폴더 선택',
@@ -563,6 +620,7 @@ app.on('activate', () => {
 void app.whenReady().then(async () => {
   configureDesktopIpc();
   configureApplicationMenu();
+  applyDisplayTheme(readStoredDisplayTheme());
   try {
     const url = isDevelopment
       ? (process.env.PAGEDOCK_DEV_URL || 'http://127.0.0.1:3000')

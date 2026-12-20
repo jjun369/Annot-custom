@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, BookOpenText, CircleHelp, MessageSquare, MoreHorizontal, Search, Settings, Table2, Telescope } from 'lucide-react';
 
+import { useDisplayPreferences, type DisplayTheme } from '@/components/common/DisplayPreferences';
 import { HelpDialog } from '@/components/common/HelpDialog';
 import { PageDockMark } from '@/components/common/PageDockMark';
 
-type AppSection = 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings' | 'library-evidence' | 'office';
+type AppSection = 'notes' | 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings' | 'library-evidence' | 'office';
 
 interface AppHeaderProps {
   active: AppSection;
@@ -16,8 +17,8 @@ interface AppHeaderProps {
 }
 
 const PRIMARY_NAV_ITEMS = [
+  { id: 'notes' as const, href: '/notes', label: '노트', icon: BookOpenText },
   { id: 'library' as const, href: '/', label: '라이브러리', icon: BookOpen },
-  { id: 'sources' as const, href: '/sources', label: '내 기록', icon: BookOpenText },
 ];
 
 const RECORD_NAV_ITEMS = [
@@ -27,12 +28,14 @@ const RECORD_NAV_ITEMS = [
 ];
 
 const SECONDARY_NAV_ITEMS = [
+  { id: 'sources' as const, href: '/sources', label: '모은 자료', icon: BookOpenText },
   { id: 'research' as const, href: '/research', label: '리서치', icon: Telescope },
   { id: 'library-evidence' as const, href: '/library-evidence', label: '근거 대화', icon: MessageSquare },
   { id: 'office' as const, href: '/office', label: 'Excel 자료', icon: Table2 },
 ];
 
 export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
+  const {preferences,update} = useDisplayPreferences();
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -65,7 +68,6 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
     };
   }, []);
 
-  const inRecords = RECORD_NAV_ITEMS.some((item) => item.id === active);
   const hasSecondaryActive = SECONDARY_NAV_ITEMS.some((item) => item.id === active);
 
   return (
@@ -82,7 +84,7 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
         <nav className="flex items-center gap-1 rounded-xl bg-surface-container-low p-1" aria-label="주 메뉴">
           {PRIMARY_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const selected = item.id === 'sources' ? inRecords : active === item.id;
+            const selected = active === item.id;
             return (
               <Link
                 key={item.id}
@@ -148,6 +150,10 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
 
       <div className="flex items-center gap-1.5">
         {actions}
+        <select className="h-9 rounded-lg border border-outline-variant/40 bg-surface-container-lowest px-1 text-xs" aria-label="화면 테마"
+          value={preferences.theme} onChange={(event) => void update({theme:event.target.value as DisplayTheme}).catch(() => window.alert('화면 설정을 저장하지 못했습니다.'))}>
+          <option value="system">시스템</option><option value="light">라이트</option><option value="dark">다크</option>
+        </select>
         {onSearch && (
           <button
             type="button"
@@ -178,13 +184,13 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
         </Link>
       </div>
     </header>
-    {inRecords && <nav aria-label="내 기록" className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 bg-surface-container-lowest px-4">
+    {RECORD_NAV_ITEMS.some((item) => item.id === active) && <nav aria-label="내 기록" className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 bg-surface-container-lowest px-4">
       {RECORD_NAV_ITEMS.map((item) => <Link key={item.id} href={item.href} aria-current={item.id === active ? 'page' : undefined}
         className={`border-b-2 px-3 py-2 text-xs font-semibold ${item.id === active ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
         {item.label}
       </Link>)}
     </nav>}
-    {helpOpen && <HelpDialog active={active} onClose={() => setHelpOpen(false)} />}
+    {helpOpen && <HelpDialog active={active === 'notes' ? 'sources' : active} onClose={() => setHelpOpen(false)} />}
     </>
   );
 }

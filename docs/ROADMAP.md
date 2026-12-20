@@ -1,5 +1,9 @@
 # Roadmap
 
+## 0.11.0 — 노트와 편집 복구
+
+기기별 임시 보관과 세션별 이력을 사용합니다. 0.10.4 범위의 초안 출처 분리, 중복 수입 보호와 변경안 승인 시 근거 재확인을 포함합니다. 구버전으로 전환할 때는 수정본을 백업하고 별도 폴더에서 비교하세요.
+
 - Check feedback on restoring note edits and opening linked topics.
 
 - Gather feedback on finding notes and switching between the three views under 내 기록.

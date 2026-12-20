@@ -202,6 +202,7 @@ export function MobileKnowledgeShelf({ selectedItems, disabled = false, onSelect
         </div>
       )}
 
+      <p className="mt-2 text-[11px] text-on-surface-variant">모바일에는 선택한 메모의 최초 수집 원문과 정리의 발행 시점 본문이 포함됩니다. 메모 편집본과 기기 복구본은 제외됩니다.</p>
       {error && <p role="alert" aria-live="assertive" className="mt-2 rounded-lg bg-error-container px-3 py-2 text-[11px] leading-4 text-error">{error}</p>}
 
       <details

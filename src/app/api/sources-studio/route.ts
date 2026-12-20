@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { captureKnowledgeNotes } from '@/lib/knowledge-store';
 import {
   createStudioClip,
+  linkMemoToDraft,
   createStudioDraft,
   createStudioMemo,
   copyStudioSourceToDraft,
@@ -58,6 +59,9 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json({ source }, { status: 201 });
     }
+    if (body.action === 'link-memo' && typeof body.noteId === 'string' && typeof body.draftId === 'string') {
+      return NextResponse.json({draft:await linkMemoToDraft(body.noteId, body.draftId, Number(body.revision))});
+    }
     if (body.action === 'draft') {
       const references = Array.isArray(body.references) ? body.references as StudioReference[] : [];
       return NextResponse.json({ draft: await createStudioDraft({
@@ -81,35 +85,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ draft });
     }
     if (body.action === 'publish-draft') {
-      const snapshot = await getStudioSnapshot();
+      const snapshot = await readStudioSearchInputs();
       const draft = snapshot.drafts.find((item) => item.id === body.id);
       if (!draft) return NextResponse.json({ error: '초안을 찾을 수 없습니다.' }, { status: 404 });
       if (draft.revision !== Number(body.expectedRevision)) {
         return NextResponse.json({ error: '초안이 갱신되었습니다. 저장한 뒤 다시 시도해 주세요.' }, { status: 409 });
       }
-      const refIndex = new Map(snapshot.sources.map((source) => [source.id, source]));
-      const referenceLines = draft.references.map((reference) => {
-        const source = refIndex.get(reference.sourceId);
-        const evidence = reference.evidenceSnapshot;
-        const anchorLabel = evidence?.anchor?.page ? ` · ${evidence.anchor.documentId ? `document ${evidence.anchor.documentId} ` : ''}p.${evidence.anchor.page}` : '';
-        return source ? `- ${source.title} · ${source.originLabel} · ${evidence?.provenanceLabel ?? source.originLabel} · ${source.id}${anchorLabel}` : `- ${reference.title} · ${evidence?.provenanceLabel ?? reference.originLabel} · ${reference.sourceId}${anchorLabel}\n  > ${reference.excerpt}`;
-      });
-      const text = [draft.text.trim(), referenceLines.length
-        ? `## Sources/Studio 참조 선반 (출처 표기이며 주장 검증 완료를 뜻하지 않음)\n${referenceLines.join('\n')}`
-        : ''].filter(Boolean).join('\n\n');
-      if (!text.trim()) return NextResponse.json({ error: '본문 또는 참조가 있는 초안을 먼저 작성해 주세요.' }, { status: 400 });
+      const text = draft.text;
+      if (!text.trim()) return NextResponse.json({ error: '참조는 초안에 저장됩니다. 메모로 저장하려면 본문을 작성해 주세요.' }, { status: 400 });
       const sourceName = `Studio · ${draft.title}`.slice(0, 300);
       const synthesisRefs = draft.references.filter((reference) => reference.evidenceSnapshot?.provenanceLabel.startsWith('AI 합성 제안'));
       const sourceAnchors = draft.references.flatMap((reference) => reference.evidenceSnapshot?.anchor ? [reference.evidenceSnapshot.anchor] : []);
       const captured = await captureKnowledgeNotes([{
-        text, sourceName,
+        text, sourceName, title: draft.title, requestId: 'draft:' + draft.id + ':' + draft.revision,
+        studioDraft: { id: draft.id, revision: draft.revision, references: draft.references },
         ...(synthesisRefs.length ? { provenance: { kind: 'ai_inference' as const } } : {}),
         ...(sourceAnchors.length ? { sourceAnchors } : {}),
       }]);
       if (captured.duplicates[0]?.trashed) throw new Error('같은 메모가 휴지통에 있습니다. 먼저 복원해 주세요.');
       const noteId = captured.captured[0]?.id ?? captured.duplicates[0]?.existingNoteId;
       if (!noteId) throw new Error('초안 검토 자료를 만들지 못했습니다.');
-      return NextResponse.json({ noteId, captured: captured.captured.length > 0, href: '/knowledge' }, { status: 201 });
+      return NextResponse.json({ noteId, captured: captured.captured.length > 0, href: '/knowledge?note=' + encodeURIComponent(noteId) }, { status: 201 });
     }
     return NextResponse.json({ error: '지원하지 않는 Sources/Studio 작업입니다.' }, { status: 400 });
   } catch (error) {

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
+    collections::HashSet,
     io::{BufRead, BufReader},
     net::TcpListener,
     os::windows::process::CommandExt,
@@ -14,7 +15,7 @@ use std::{
 use tauri::{
     ipc::CapabilityBuilder,
     webview::{Cookie, NewWindowFeatures, NewWindowResponse},
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, RunEvent, State, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -23,6 +24,33 @@ use uuid::Uuid;
 const MAIN: &str = "main";
 const COOKIE: &str = "pagedock_tauri";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DisplayTheme { System, Light, Dark }
+
+impl DisplayTheme {
+    fn parse(value: &str) -> Self {
+        match value { "light" => Self::Light, "dark" => Self::Dark, _ => Self::System }
+    }
+    fn as_str(self) -> &'static str {
+        match self { Self::System => "system", Self::Light => "light", Self::Dark => "dark" }
+    }
+    fn native(self) -> Option<Theme> {
+        match self { Self::System => None, Self::Light => Some(Theme::Light), Self::Dark => Some(Theme::Dark) }
+    }
+}
+
+#[derive(Default)]
+struct CloseApproval(Mutex<HashSet<String>>);
+
+fn read_display_theme(config: &Path) -> DisplayTheme {
+    let file = config.join("display-preferences.json");
+    let Ok(contents) = std::fs::read_to_string(file) else { return DisplayTheme::System; };
+    // The settings writer stores compact JSON with a validated theme field.
+    if contents.contains("\"theme\":\"dark\"") { DisplayTheme::Dark }
+    else if contents.contains("\"theme\":\"light\"") { DisplayTheme::Light }
+    else { DisplayTheme::System }
+}
 
 struct LocalServer {
     child: Mutex<Child>,
@@ -105,12 +133,16 @@ fn build_window(
     let popup_origin = origin.clone();
     let popup_app = app.clone();
     let origin_js = format!("{:?}", origin.origin().ascii_serialization());
-    let script = include_str!("bridge.js").replace("__PAGEDOCK_ORIGIN__", &origin_js);
+    let theme = app.path().app_config_dir().ok().map(|path| read_display_theme(&path)).unwrap_or(DisplayTheme::System);
+    let script = include_str!("bridge.js")
+        .replace("__PAGEDOCK_ORIGIN__", &origin_js)
+        .replace("__PAGEDOCK_THEME__", theme.as_str());
     let popup = features.is_some();
     let builder = WebviewWindowBuilder::new(app, label, launch)
         .title("PageDock")
         .inner_size(1440.0, 920.0)
         .min_inner_size(960.0, 640.0)
+        .theme(theme.native())
         .initialization_script(script)
         .on_navigation(move |url| {
             same_origin(url, &nav_origin)
@@ -132,10 +164,29 @@ fn build_window(
             }
             NewWindowResponse::Deny
         });
+    let builder = match theme {
+        DisplayTheme::Dark => builder.background_color(tauri::webview::Color(21,25,28,255)),
+        DisplayTheme::Light => builder.background_color(tauri::webview::Color(248,247,244,255)),
+        DisplayTheme::System => builder,
+    };
     match features {
         Some(features) => builder.window_features(features).build(),
         None => builder.build(),
     }
+}
+
+#[tauri::command]
+fn set_display_theme(window: WebviewWindow, theme: String) -> Result<(), String> {
+    if !matches!(theme.as_str(), "system" | "light" | "dark") {
+        return Err("화면 테마 값이 올바르지 않습니다.".into());
+    }
+    window.set_theme(DisplayTheme::parse(&theme).native()).map_err(|_| "창 테마를 적용하지 못했습니다.".into())
+}
+
+#[tauri::command]
+fn finish_window_close(window: WebviewWindow, approved: State<'_, CloseApproval>) -> Result<(), String> {
+    approved.0.lock().map_err(|_| "창 닫기 상태를 확인하지 못했습니다.".to_string())?.insert(window.label().to_string());
+    window.close().map_err(|_| "창을 닫지 못했습니다.".into())
 }
 
 fn label_is_startup(url: &Url) -> bool {
@@ -168,10 +219,12 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         // Let the native window handler decide how to open links from the webview.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
-        .invoke_handler(tauri::generate_handler![select_directory])
+        .invoke_handler(tauri::generate_handler![select_directory, set_display_theme, finish_window_close])
         .setup(|app| {
             let paths = app.path();
             let config = paths.app_config_dir()?;
+            std::fs::create_dir_all(&config)?;
+            app.manage(CloseApproval::default());
             let runtime = paths.resource_dir()?.join("runtime");
             let documents = paths.document_dir()?;
             let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
@@ -181,6 +234,9 @@ fn main() {
             app.add_capability(CapabilityBuilder::new("pagedock-local-directory")
                 .local(false).remote(format!("{}/*", origin.origin().ascii_serialization()))
                 .window(MAIN).permission("allow-select-directory"))?;
+            app.add_capability(CapabilityBuilder::new("pagedock-display-controls")
+                .local(true).remote(format!("{}/*", origin.origin().ascii_serialization()))
+                .windows([MAIN, "local-*"]).permission("allow-set-display-theme").permission("allow-finish-window-close"))?;
             let handle = app.handle().clone();
             let window = build_window(&handle, MAIN, WebviewUrl::App("index.html".into()), &origin, None)?;
             thread::spawn(move || {
@@ -201,6 +257,16 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let approved = window.app_handle().try_state::<CloseApproval>()
+                    .and_then(|state| state.0.lock().ok().map(|mut labels| labels.remove(window.label())))
+                    .unwrap_or(false);
+                if !approved {
+                    if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                        if webview.eval("(()=>{const e=new Event('pagedock-close',{cancelable:true});if(window.dispatchEvent(e))window.dispatchEvent(new Event('pagedock-close-ready'));})();").is_ok() { api.prevent_close(); }
+                    }
+                }
+            }
             if window.label() == MAIN && matches!(event, WindowEvent::Destroyed) {
                 window.app_handle().exit(0);
             }

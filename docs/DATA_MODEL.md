@@ -82,3 +82,8 @@ The external bridge is a derived-output boundary, not an additional PageDock dat
 ADR 0026 adds `%APPDATA%\\PageDock\\backup-replica.json`, a device-local version-1 operational setting. It contains an optional Windows-accessible target path, opt-in automatic-copy preference, and minimal last-success (`fileName`, byte size, SHA-256, copied time) or failure time. It deliberately contains no NAS credentials, remote account/token, source PDF path, copied study record, database data, remote cursor, or mutable Library path. It is excluded from portable Library backup because it is specific to one Windows device and one mounted folder.
 
 Replica ZIPs are ordinary existing portable-backup v2 files, so their embedded `manifest.json`, file hashes, v1 import compatibility, SQLite normalized-export rules, and restore behavior remain unchanged. The extra NAS directory is a passive copy destination, not a second store or a new schema.
+
+
+## Notes in 0.11.0
+
+Knowledge v2 captures can include a request ID, initial tags, a Studio draft revision with references, and an AI summary version. Reviews retain sourceVersion and the actual candidate revision. The Studio v1 overlay keeps its bounded textRevisions array and an optional editSession. The original capture is never replaced by an overlay. The device recovery area and note view settings live outside the portable library and are keyed by its resolved path. See ADR 0032 for rollback.

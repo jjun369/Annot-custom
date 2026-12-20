@@ -24,6 +24,7 @@ import {
   PDF_TRANSLATION_SAVE_FAILED,
 } from '@/lib/pdf-user-messages';
 import { MarkdownPreviewDialog } from '@/components/common/MarkdownPreviewDialog';
+import { useDisplayPreferences } from '@/components/common/DisplayPreferences';
 import { KnowledgePromotionDialog, type KnowledgePromotionCandidate } from '@/components/knowledge/KnowledgePromotionDialog';
 import { SelectionActionBar } from '@/components/workspace/pdf/SelectionActionBar';
 import { AiAnchorMarker } from '@/components/workspace/pdf/AiAnchorMarker';
@@ -142,6 +143,7 @@ function setStoredHighlights(pdfPath: string, nextHighlights: Highlight[]): void
 }
 
 export function PdfViewer() {
+  const { preferences: displayPreferences, update: updateDisplayPreferences } = useDisplayPreferences();
   const {
     activePdf,
     closePdf,
@@ -2104,12 +2106,24 @@ export function PdfViewer() {
               <ChevronDown size={12} aria-hidden="true" />
             </button>
             {viewMenuOpen && (
-              <div id="pdf-view-menu" role="menu" className="absolute left-0 top-full z-30 mt-1 w-36 rounded-xl border border-outline-variant/25 bg-surface-container-lowest p-1 shadow-ambient" aria-label="PDF 보기 방식">
+              <div id="pdf-view-menu" role="menu" className="absolute left-0 top-full z-30 mt-1 w-52 rounded-xl border border-outline-variant/25 bg-surface-container-lowest p-1 shadow-ambient" aria-label="PDF 보기 방식">
                 <button type="button" role="menuitemradio" aria-checked={viewMode === 'paged'} onClick={() => { setViewMode('paged'); setViewMenuOpen(false); }} className="w-full rounded-lg px-2.5 py-2 text-left text-[12px] text-on-surface hover:bg-surface-container">한 페이지</button>
                 <button type="button" role="menuitemradio" aria-checked={viewMode === 'scroll'} onClick={() => { setViewMode('scroll'); setViewMenuOpen(false); window.requestAnimationFrame(() => pageShellRefs.current[pageNumber]?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }} className="w-full rounded-lg px-2.5 py-2 text-left text-[12px] text-on-surface hover:bg-surface-container">세로 스크롤</button>
                 <div className="my-1 border-t border-outline-variant/20" />
                 <button type="button" role="menuitemradio" aria-checked={fitMode === 'width'} onClick={() => { setFitMode('width'); setViewMenuOpen(false); }} className="w-full rounded-lg px-2.5 py-2 text-left text-[12px] text-on-surface hover:bg-surface-container">폭에 맞춤</button>
                 <button type="button" role="menuitemradio" aria-checked={fitMode === 'page'} onClick={() => { setFitMode('page'); setViewMenuOpen(false); }} className="w-full rounded-lg px-2.5 py-2 text-left text-[12px] text-on-surface hover:bg-surface-container">페이지에 맞춤</button>
+                <div className="my-1 border-t border-outline-variant/20" />
+                <div className="px-2.5 pt-1 text-[11px] font-semibold text-on-surface">종이 밝기</div>
+                <div className="grid grid-cols-3 gap-1 p-1" role="group" aria-label="PDF 종이 밝기">
+                  {([100, 85, 70] as const).map((brightness) => (
+                    <button key={brightness} type="button" role="menuitemradio" aria-checked={displayPreferences.pdfPaperBrightness === brightness}
+                      onClick={() => void updateDisplayPreferences({ pdfPaperBrightness: brightness }).catch(() => undefined)}
+                      className={`rounded-md px-1.5 py-1.5 text-[11px] font-semibold ${displayPreferences.pdfPaperBrightness === brightness ? 'bg-primary-container text-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}>
+                      {brightness === 100 ? '원본' : `${brightness}%`}
+                    </button>
+                  ))}
+                </div>
+                <p className="px-2.5 pb-1.5 text-[10px] leading-4 text-on-surface-variant">그림도 어두워집니다. 선택·주석·인쇄·내보내기에는 원본을 사용합니다.</p>
               </div>
             )}
           </div>

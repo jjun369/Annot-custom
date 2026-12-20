@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/annot-sessions', () => ({ getWorkspaceRoot: () => mocks.root }));
 vi.mock('@/lib/research-db', () => ({ listDocuments: vi.fn(async () => []) }));
 vi.mock('@/lib/knowledge-store', () => ({
+  noteVersion: () => 'test',
+  readActiveNoteDuringWrite: async (id: string) => mocks.notes.find((item) => item.id === id),
   captureKnowledgeNotes: (...args: Parameters<typeof mocks.capture>) => mocks.capture(...args),
   getKnowledgeSnapshot: vi.fn(async () => ({ version: 2, notes: mocks.notes, topics: [], reviews: [], conflicts: [] })),
 }));

@@ -11,11 +11,11 @@ import {
 
 export async function POST(request: NextRequest) {
   try {
-    const { noteId } = await request.json() as { noteId?: unknown };
+    const { noteId, createNew } = await request.json() as { noteId?: unknown; createNew?: boolean };
     if (typeof noteId !== 'string' || !noteId || noteId.length > 220) {
       return NextResponse.json({ error: '보관할 메모를 선택해 주세요.' }, { status: 400 });
     }
-    return NextResponse.json({ topic: await publishFinishedKnowledgeNote(noteId, await getCurrentNote(noteId)) });
+    return NextResponse.json({ topic: await publishFinishedKnowledgeNote(noteId, await getCurrentNote(noteId), createNew === true) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '정리된 노트를 저장하지 못했습니다.' }, { status: 409 });
   }

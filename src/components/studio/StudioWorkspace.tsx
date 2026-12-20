@@ -182,6 +182,7 @@ export function StudioWorkspace() {
   const [publishResult, setPublishResult] = useState('');
   const [publishHref, setPublishHref] = useState('');
   const [unsavedNavigation, setUnsavedNavigation] = useState('');
+  const [closeRequested, setCloseRequested] = useState(false);
   const [recoveryAvailable, setRecoveryAvailable] = useState(false);
   const [recoveryRecord, setRecoveryRecord] = useState<{ title: string; text: string; references: StudioReference[] } | null>(null);
   const [undoContent, setUndoContent] = useState<string | null>(null);
@@ -335,6 +336,11 @@ export function StudioWorkspace() {
       event.preventDefault();
       event.returnValue = '';
     };
+    const onPageDockClose = (event: Event) => {
+      if (!dirty) return;
+      event.preventDefault();
+      setCloseRequested(true);
+    };
     const onClick = (event: MouseEvent) => {
       if (!dirty || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target.closest('a[href]') as HTMLAnchorElement | null : null;
@@ -343,8 +349,9 @@ export function StudioWorkspace() {
       setUnsavedNavigation(target.href);
     };
     window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagedock-close', onPageDockClose);
     window.addEventListener('click', onClick, true);
-    return () => { window.removeEventListener('beforeunload', onBeforeUnload); window.removeEventListener('click', onClick, true); };
+    return () => { window.removeEventListener('beforeunload', onBeforeUnload); window.removeEventListener('pagedock-close', onPageDockClose); window.removeEventListener('click', onClick, true); };
   }, [dirty]);
 
   const saveDraft = useCallback(async (): Promise<StudioDraft | null> => {
@@ -547,7 +554,7 @@ export function StudioWorkspace() {
     try {
       const response = await fetch('/api/sources-studio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish-draft', id: draftToPublish.id, expectedRevision: draftToPublish.revision }) });
       const body = await readJson(response);
-      setPublishResult(`지식 검토함에 ${body.captured ? '새 검토 자료' : '기존 자료'}로 보냈습니다. 위키 본문은 바뀌지 않았습니다.`);
+      setPublishResult(body.captured ? '메모를 저장했습니다.' : '같은 내용이 있어 기존 메모를 연결했습니다.');
       setPublishHref(body.href as string);
       setPublishOpen(false);
     } catch (error) { setProposalMessage(error instanceof Error ? error.message : 'Knowledge 검토함으로 보내지 못했습니다.'); }
@@ -578,6 +585,11 @@ export function StudioWorkspace() {
       try { localStorage.setItem(`${RECOVERY_PREFIX}${baseDraft.id}`, JSON.stringify({ revision: baseDraft.revision, title, text, references, savedAt: new Date().toISOString() })); } catch { /* keep navigation available */ }
     }
     setUnsavedNavigation('');
+    if (closeRequested) {
+      setCloseRequested(false);
+      window.dispatchEvent(new Event('pagedock-close-ready'));
+      return;
+    }
     if (href) window.location.assign(href);
   };
 
@@ -608,7 +620,7 @@ export function StudioWorkspace() {
           {baseDraft && <button type="button" onClick={() => void trashDraft()} disabled={busy || loading} className="rounded-lg border border-outline-variant/25 px-2.5 py-2 text-xs font-semibold hover:bg-surface-container disabled:opacity-45">휴지통으로</button>}
           <button type="button" onClick={() => void saveDraft()} title={busy || loading ? '처리 중입니다.' : !baseDraft ? '초안을 먼저 열어 주세요.' : !dirty ? '저장할 변경 사항이 없습니다.' : '초안 저장'} disabled={busy || loading || !baseDraft || !dirty} className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-xs font-bold text-on-primary disabled:opacity-45"><ArrowDownToLine size={14} />{draftSaving ? '저장 중…' : '초안 저장'}</button>
           {undoContent !== null && <button type="button" onClick={undoProposal} className="flex h-9 items-center gap-1 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold"><Undo2 size={13} />적용 취소</button>}
-          <button type="button" onClick={() => setPublishOpen(true)} disabled={busy || loading || !baseDraft} className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-3 text-xs font-semibold text-on-surface-variant hover:bg-surface-container disabled:opacity-50" title="개인 초안을 별도의 검토함에 보냅니다. 위키에는 바로 게시되지 않습니다."><BookOpen size={14} />검토함으로 보내기</button>
+          <button type="button" onClick={() => setPublishOpen(true)} disabled={busy || loading || !baseDraft} className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-3 text-xs font-semibold text-on-surface-variant hover:bg-surface-container disabled:opacity-50" title="현재 본문을 별도 메모로 저장합니다."><BookOpen size={14} />메모로 저장</button>
         </div>
       </div>
 
@@ -617,7 +629,7 @@ export function StudioWorkspace() {
       {loadError && <div role="alert" className="mb-3 rounded-lg bg-error-container px-3 py-2 text-xs text-on-error-container">{loadError}<button type="button" onClick={() => void load()} disabled={loading} className="ml-2 underline disabled:opacity-50">{loading ? '다시 불러오는 중…' : '다시 불러오기'}</button></div>}
       {data.warnings.map((warning) => <p key={warning} className="mb-2 rounded-lg bg-tertiary-container/50 px-3 py-2 text-[10px] text-on-surface-variant">{warning}</p>)}
       {recoveryAvailable && <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary-container/50 px-3 py-2"><p className="text-[11px] text-on-surface">저장 전 편집본이 이 장치의 브라우저 복구 사본에 있습니다. 복구 사본은 다른 PC로 이동하지 않습니다.</p><div className="flex gap-1.5"><button type="button" onClick={restoreRecovery} className="rounded-lg bg-primary px-2.5 py-1.5 text-[10px] font-bold text-on-primary">복구</button><button type="button" onClick={discardRecovery} className="rounded-lg px-2.5 py-1.5 text-[10px] hover:bg-surface-container">버리기</button></div></div>}
-      {publishResult && <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary-container/55 px-3 py-2 text-[12px] text-on-surface"><span>{publishResult}</span><div className="flex gap-3">{publishHref && <Link href={publishHref} className="font-bold text-primary underline">지식 검토함 열기</Link>}<button type="button" onClick={() => setPublishResult('')} className="text-outline">닫기</button></div></div>}
+      {publishResult && <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary-container/55 px-3 py-2 text-[12px] text-on-surface"><span>{publishResult}</span><div className="flex gap-3">{publishHref && <Link href={publishHref} className="font-bold text-primary underline">메모 열기</Link>}<button type="button" onClick={() => setPublishResult('')} className="text-outline">닫기</button></div></div>}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[190px_minmax(0,1fr)_360px]">
         <aside className={`hidden min-h-0 overflow-y-auto rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-2 2xl:block ${draftListCollapsed ? '2xl:w-14' : ''}`}>
@@ -696,9 +708,9 @@ export function StudioWorkspace() {
       <details className="mt-3 rounded-lg border border-outline-variant/20"><summary className="cursor-pointer px-2.5 py-2 text-[11px] font-bold">AI에 보낼 전체 내용 보기</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-outline-variant/15 p-2.5 text-[11px] leading-5 text-on-surface-variant">{previewPrompt}</pre></details>
       <p className="mt-2 text-[12px] leading-5 text-on-surface-variant">AI가 만든 제안은 사실로 검증된 내용이 아닙니다. 필요한 부분을 직접 확인한 뒤 적용하세요.</p>
     </ConfirmationDialog>}
-    {publishOpen && <ConfirmationDialog title="지식 검토함에 보내기" confirmLabel="검토함에 저장" busy={busy} onCancel={() => setPublishOpen(false)} onConfirm={() => void publishToKnowledge()}>
-      <p>저장한 초안과 참고 자료를 지식 검토함으로 별도로 보냅니다. 이 작업만으로는 위키가 바뀌지 않습니다.</p><p className="mt-2">위키에 반영하기 전 검토 화면에서 제안 내용을 확인하고 승인해야 합니다. 초안 본문과 참고 자료는 구분해서 보냅니다.</p>
+    {publishOpen && <ConfirmationDialog title="메모로 저장" confirmLabel="메모로 저장" busy={busy} onCancel={() => setPublishOpen(false)} onConfirm={() => void publishToKnowledge()}>
+      <p>「{title}」 본문을 메모로 저장합니다. 참고 자료는 접힌 출처 영역에 보관합니다. 같은 내용은 기존 메모를 엽니다.</p>
     </ConfirmationDialog>}
-    {unsavedNavigation && <ConfirmationDialog title="저장되지 않은 변경" confirmLabel="저장 후 이동" onCancel={() => setUnsavedNavigation('')} onConfirm={() => void leaveAfterUnsaved(true)}><p>현재 편집은 아직 라이브러리 초안에 저장되지 않았습니다.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void leaveAfterUnsaved(false)} className="rounded-lg border border-outline-variant/25 px-3 py-2 text-[10px] font-semibold text-on-surface-variant">이 장치 복구본 남기고 이동</button><button type="button" onClick={() => setUnsavedNavigation('')} className="rounded-lg px-3 py-2 text-[10px] font-semibold">계속 편집</button></div></ConfirmationDialog>}
+    {(unsavedNavigation || closeRequested) && <ConfirmationDialog title="저장되지 않은 변경" confirmLabel={closeRequested ? '저장 후 닫기' : '저장 후 이동'} onCancel={() => { setUnsavedNavigation(''); setCloseRequested(false); }} onConfirm={() => void leaveAfterUnsaved(true)}><p>현재 편집은 아직 라이브러리 초안에 저장되지 않았습니다.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void leaveAfterUnsaved(false)} className="rounded-lg border border-outline-variant/25 px-3 py-2 text-[10px] font-semibold text-on-surface-variant">이 장치 복구본 남기고 {closeRequested ? '닫기' : '이동'}</button><button type="button" onClick={() => { setUnsavedNavigation(''); setCloseRequested(false); }} className="rounded-lg px-3 py-2 text-[10px] font-semibold">계속 편집</button></div></ConfirmationDialog>}
   </div>;
 }

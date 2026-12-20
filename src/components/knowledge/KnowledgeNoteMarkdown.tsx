@@ -2,13 +2,15 @@
 
 import { memo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import { hasKnowledgeMarkdown, knowledgeMarkdownPreviewSource } from '@/lib/knowledge-markdown';
 
 export const KnowledgeNoteMarkdown = memo(function KnowledgeNoteMarkdown({ text }: { text: string }) {
-  return <div className="break-words text-sm leading-6 [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-outline-variant [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-surface-container [&_code]:px-1 [&_h1]:my-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:my-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:my-2 [&_h3]:font-bold [&_h4]:font-semibold [&_hr]:my-4 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-surface-container [&_pre]:p-2 [&_pre_code]:px-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_li_p]:mb-0">
+  return <div className="pagedock-note-body break-words [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-outline-variant [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-surface-container [&_code]:px-1 [&_h1]:my-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:my-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:my-2 [&_h3]:font-bold [&_h4]:font-semibold [&_hr]:my-4 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-surface-container [&_pre]:p-2 [&_pre_code]:px-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_li_p]:mb-0">
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}
       skipHtml
       components={{
         a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
@@ -26,6 +28,6 @@ export const KnowledgeNoteText = memo(function KnowledgeNoteText({ text, sourceN
     <button type="button" onClick={() => setShowMarkdown(!markdown)} className="mb-2 rounded-lg bg-surface-container px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant">
       {markdown ? '원문 보기' : 'Markdown 보기'}
     </button>
-    {markdown ? <KnowledgeNoteMarkdown text={text} /> : <p className="whitespace-pre-wrap break-words text-xs leading-6">{text}</p>}
+    {markdown ? <KnowledgeNoteMarkdown text={text} /> : <p className="pagedock-note-body whitespace-pre-wrap break-words">{text}</p>}
   </div>;
 });

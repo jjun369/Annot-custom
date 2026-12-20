@@ -1,3 +1,4 @@
+import { serializeNotes } from '@/lib/note-write';
 import { randomUUID } from 'node:crypto';
 import { LOCAL_SEARCH_KINDS, type EvidenceReference } from '@/lib/local-search-types';
 import { promises as fs } from 'node:fs';
@@ -5,7 +6,7 @@ import path from 'node:path';
 
 import { getWorkspaceRoot } from '@/lib/annot-sessions';
 import { listDocuments } from '@/lib/research-db';
-import { getKnowledgeSnapshot, captureKnowledgeNotes } from '@/lib/knowledge-store';
+import { getKnowledgeSnapshot, captureKnowledgeNotes, noteVersion, readActiveNoteDuringWrite } from '@/lib/knowledge-store';
 import { KNOWLEDGE_PROVENANCE_LABELS } from '@/lib/knowledge-provenance';
 import type { KnowledgeNote } from '@/lib/knowledge-store';
 import type { ResearchDocument } from '@/types';
@@ -59,9 +60,11 @@ export interface StudioSource {
   ownsText: boolean;
   readerTargets?: Array<{ documentId: string; page: number; rects?: Array<{ x: number; y: number; width: number; height: number }> }>;
   metadataWarning?: string;
+  duplicate?: boolean;
 }
 
 interface SourceMetadata {
+  editSession?: string;
   id: string;
   kind?: StudioSourceKind;
   title?: string;
@@ -70,7 +73,7 @@ interface SourceMetadata {
   textOverride?: string;
   ownsText?: boolean;
   pendingCapture?: { sourceName: string; text: string };
-  textRevisions: Array<{ text: string; title?: string; savedAt: string }>;
+  textRevisions: Array<{ text: string; title?: string; tags?: string[]; savedAt: string }>;
   createdAt: string;
   updatedAt: string;
 }
@@ -258,10 +261,10 @@ async function writeStore(store: StudioStore): Promise<void> {
   }
 }
 
-async function mutateStore<T>(mutator: (store: StudioStore) => T): Promise<T> {
-  const operation = writeQueue.then(async () => {
+async function mutateStore<T>(mutator: (store: StudioStore) => T | Promise<T>): Promise<T> {
+  const operation = serializeNotes(async () => {
     const store = await readStore();
-    const result = mutator(store);
+    const result = await mutator(store);
     await writeStore(store);
     return result;
   });
@@ -306,27 +309,18 @@ async function reconcilePendingCaptures(resolvedIds = new Map<string, string>())
   for (const item of pending) {
     const capture = item.pendingCapture!;
     try {
-      const result = await captureKnowledgeNotes([{ text: capture.text, sourceName: capture.sourceName }]);
+      const result = await captureKnowledgeNotes([{ text: capture.text, sourceName: capture.sourceName, requestId: item.id, title: item.title }]);
       if (result.duplicates[0]?.trashed) throw new Error('같은 자료가 휴지통에 있습니다. 먼저 복원해 주세요.');
       const noteId = result.captured[0]?.id ?? result.duplicates[0]?.existingNoteId;
       if (!noteId) throw new Error('Knowledge 캡처 ID가 없습니다.');
+      const ownRetry = result.duplicates.length && (await getKnowledgeSnapshot()).notes.some((note) => note.id === noteId && note.requestId === item.id);
       await mutateStore((store) => {
         const index = store.sources.findIndex((source) => source.id === item.id && source.pendingCapture);
         if (index < 0) return;
         const current = store.sources[index];
         const destinationId = sourceId('knowledge', noteId);
         const existing = store.sources.find((source) => source.id === destinationId);
-        if (existing && existing !== current) {
-          existing.kind = current.kind ?? existing.kind;
-          existing.title = current.title ?? existing.title;
-          existing.url = current.url ?? existing.url;
-          existing.tags = [...new Set([...existing.tags, ...current.tags])];
-          if (current.textOverride !== undefined) existing.textOverride = current.textOverride;
-          existing.ownsText ||= current.ownsText;
-          existing.textRevisions.push(...current.textRevisions);
-          existing.textRevisions.sort((a, b) => a.savedAt.localeCompare(b.savedAt));
-          delete existing.pendingCapture;
-          existing.updatedAt = new Date().toISOString();
+        if (existing || (result.duplicates.length && !ownRetry)) {
           store.sources.splice(index, 1);
         } else {
           current.id = destinationId;
@@ -358,14 +352,27 @@ export async function readStudioSearchInputs() {
 }
 
 // Keep the capture immutable. All editable views resolve the same Studio overlay.
+export function displayMemoTitle(note: KnowledgeNote, metadata?: SourceMetadata) {
+  if (metadata?.title) return metadata.title;
+  const marker = '## Sources/Studio 참조 선반 (출처 표기이며 주장 검증 완료를 뜻하지 않음)';
+  if (!note.studioDraft && metadata?.textOverride === undefined && note.sourceName.startsWith('Studio · ') &&
+      note.title === marker && note.rawText.startsWith(marker + '\n- ') && / · (?:knowledge|research|wiki|draft):[\w-]+/.test(note.rawText)) {
+    return note.sourceName.slice('Studio · '.length).trim() || note.title;
+  }
+  return note.title;
+}
+
 export function currentNote(note: KnowledgeNote, metadata?: SourceMetadata): KnowledgeNote {
-  if (!metadata) return note;
-  return {
+  const result = !metadata ? { ...note } : {
     ...note,
     title: metadata.title || note.title,
     rawText: metadata.textOverride ?? note.rawText,
     updatedAt: metadata.updatedAt > note.updatedAt ? metadata.updatedAt : note.updatedAt,
   };
+  result.title = displayMemoTitle(note,metadata);
+  result.currentVersion = noteVersion(result);
+  if (result.summary && result.summaryVersion !== result.currentVersion) result.summary = '';
+  return result;
 }
 
 export async function getCurrentKnowledgeSnapshot() {
@@ -374,6 +381,10 @@ export async function getCurrentKnowledgeSnapshot() {
     ...snapshot,
     notes: snapshot.notes.map((note) => currentNote(note, studio.sources.get(sourceId('knowledge', note.id)))),
   };
+}
+
+export async function readOverlayForApproval(note: KnowledgeNote) {
+  return currentNote(note, metadataFor(await readStore(), 'knowledge:' + note.id));
 }
 
 export async function getCurrentNote(id: string) {
@@ -397,13 +408,13 @@ export async function getStudioSnapshot(): Promise<{ drafts: StudioDraft[]; sour
     sources.push({
       id, origin: 'knowledge', recordId: note.id,
       kind: metadata?.kind ?? 'memo',
-      title: metadata?.title ?? note.title ?? note.sourceName,
+      title: displayMemoTitle(note,metadata) || note.sourceName,
       originalText: note.rawText,
       text: metadata?.textOverride ?? note.rawText,
       ...(metadata?.url ? { url: metadata.url } : {}),
-      tags: metadata?.tags ?? [],
+      tags: metadata?.tags ?? note.initialTags ?? [],
       originLabel: knowledgeOriginLabel(note),
-      sourceUpdatedAt: note.updatedAt,
+      sourceUpdatedAt: metadata?.updatedAt ?? note.updatedAt,
       updatedAt: metadata?.updatedAt ?? note.updatedAt,
       ownsText: true,
       ...(sourceAnchorsForReader(note)?.length ? { readerTargets: sourceAnchorsForReader(note) } : {}),
@@ -471,10 +482,15 @@ async function beginStudioCapture(input: {
   kind: StudioSourceKind; title: string; url?: string; text: string; tags?: string[]; sourceName: string;
 }): Promise<StudioSource> {
   const { notes } = await getKnowledgeSnapshot({ includeTrashed: true });
-  if (notes.some((note) => note.trashedAt && !note.attachments?.length && note.rawText === input.text)) {
+  if (notes.some((note) => note.trashedAt && !note.attachments?.length && note.rawText.trim() === input.text.trim())) {
     throw new Error('같은 자료가 휴지통에 있습니다. 먼저 복원해 주세요.');
   }
   const now = new Date().toISOString();
+  const previous = notes.find((note) => !note.attachments?.length && note.rawText.trim() === input.text.trim());
+  if (previous) {
+    const detail = await memoDetail(previous.id);
+    if (detail) return { ...detail.source, duplicate: true };
+  }
   const pendingId = `pending:${randomUUID()}`;
   await mutateStore((store) => {
     store.sources.push({
@@ -539,10 +555,11 @@ export async function createStudioClip(input: { title: string; kind?: StudioSour
 
 export async function updateStudioSource(input: {
   id: string; expectedUpdatedAt: string; title?: string; kind?: StudioSourceKind; url?: string;
-  tags?: string[]; text?: string;
+  tags?: string[]; text?: string; session?: string;
 }): Promise<StudioSource> {
   if (!input.id || input.id.length > 220) throw new Error('자료 ID가 올바르지 않습니다.');
-  const current = (await getStudioSnapshot()).sources.find((source) => source.id === input.id);
+  const memoId = input.id.startsWith('knowledge:') ? input.id.slice(10) : '';
+  const current = memoId ? (await memoDetail(memoId))?.source : (await getStudioSnapshot()).sources.find((source) => source.id === input.id);
   if (!current) throw new Error('자료를 찾을 수 없습니다.');
   if (current.updatedAt !== input.expectedUpdatedAt) throw new Error('자료가 다른 변경으로 갱신되었습니다. 다시 불러온 뒤 수정해 주세요.');
   if (input.text !== undefined && !current.ownsText) throw new Error('가져온 원문은 immutable Knowledge/Research 데이터입니다. 제목과 태그만 별도 메타데이터로 수정할 수 있습니다.');
@@ -552,22 +569,33 @@ export async function updateStudioSource(input: {
     try { parsed = new URL(input.url.trim()); } catch { throw new Error('URL 형식이 올바르지 않습니다.'); }
     if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error('자료 URL은 HTTP 또는 HTTPS만 허용합니다.');
   }
-  await mutateStore((store) => {
+  return mutateStore(async (store) => {
+    if (memoId) {
+      const active = await readActiveNoteDuringWrite(memoId);
+      if (!active || (!metadataFor(store,input.id) && active.updatedAt !== current.sourceUpdatedAt)) throw new Error('메모가 변경되었습니다. 다시 비교해 주세요.');
+    }
     let metadata = metadataFor(store, input.id);
     if (metadata ? metadata.updatedAt !== input.expectedUpdatedAt : current.updatedAt !== input.expectedUpdatedAt) {
       throw new Error('자료가 다른 변경으로 갱신되었습니다. 다시 불러온 뒤 수정해 주세요.');
     }
+    if ((input.title === undefined || input.title.trim() === current.title) &&
+        (input.text === undefined || input.text === current.text) &&
+        (input.kind === undefined || input.kind === current.kind) &&
+        (input.url === undefined || input.url.trim() === (current.url ?? '')) &&
+        (!input.tags || JSON.stringify(normalizedTags(input.tags)) === JSON.stringify(current.tags))) return current;
     const expectedTime = Date.parse(input.expectedUpdatedAt);
     const now = new Date(Number.isFinite(expectedTime) ? Math.max(Date.now(), expectedTime + 1) : Date.now()).toISOString();
     if (!metadata) {
-      metadata = { id: input.id, tags: [], textRevisions: [], createdAt: current.updatedAt, updatedAt: current.updatedAt };
+      metadata = { id: input.id, tags: current.tags, textRevisions: [], createdAt: current.updatedAt, updatedAt: current.updatedAt };
       store.sources.push(metadata);
     }
     const titleChanged = input.title !== undefined && input.title.trim() !== current.title;
     if (current.origin === 'knowledge') metadata.ownsText = true;
-    if ((input.text !== undefined && input.text !== current.text) || (current.ownsText && titleChanged)) {
-      if (metadata.textRevisions.length >= 100) throw new Error('이 자료의 편집 이력이 최대 100 revision에 도달했습니다. 내보내기/보관 후 새 자료로 분리해 주세요.');
-      metadata.textRevisions.push({ text: current.text, title: current.title, savedAt: now });
+    const tagsChanged = input.tags && JSON.stringify(normalizedTags(input.tags)) !== JSON.stringify(current.tags);
+    if ((input.text !== undefined && input.text !== current.text) || (current.ownsText && (titleChanged || tagsChanged))) {
+      const boundary = !input.session || input.session !== metadata.editSession || Date.now() - expectedTime >= 900000;
+      if (boundary && metadata.textRevisions.length >= 100) throw new Error('이 자료의 편집 이력이 최대 100 revision에 도달했습니다. 내보내기/보관 후 새 자료로 분리해 주세요.');
+      if (boundary) metadata.textRevisions.push({ text: current.text, title: current.title, tags: current.tags, savedAt: now });
       if (input.text !== undefined) metadata.textOverride = input.text;
     }
     if (input.title !== undefined) metadata.title = input.title.trim().slice(0, MAX_TITLE_CHARS);
@@ -578,9 +606,10 @@ export async function updateStudioSource(input: {
     if (input.url !== undefined) metadata.url = input.url.trim().slice(0, 2_000);
     if (input.tags !== undefined) metadata.tags = normalizedTags(input.tags);
     metadata.updatedAt = now;
+    metadata.editSession = input.session;
+    return { ...current, title: metadata.title ?? current.title, text: metadata.textOverride ?? current.text,
+      tags: metadata.tags, kind: metadata.kind ?? current.kind, url: metadata.url ?? current.url, sourceUpdatedAt: memoId ? now : current.sourceUpdatedAt, updatedAt: now };
   });
-  const snapshot = await getStudioSnapshot();
-  return snapshot.sources.find((source) => source.id === input.id)!;
 }
 
 export function isStudioProposalBaseCurrent(input: {
@@ -641,7 +670,7 @@ export async function copyStudioSourceToDraft(id: string): Promise<StudioDraft> 
     title: source.title.slice(0, MAX_TITLE_CHARS), text: source.text,
     references: [{
       sourceId: source.id, title: source.title.slice(0, MAX_TITLE_CHARS).trim(), kind: source.kind,
-      originLabel: source.originLabel.slice(0, 200).trim(), sourceUpdatedAt: source.sourceUpdatedAt,
+      originLabel: source.originLabel.slice(0, 200).trim(), sourceUpdatedAt: source.updatedAt,
       excerpt: makeStudioExcerpt(source.text), includeInRequest: false,
     }],
   });
@@ -687,4 +716,36 @@ export async function setStudioDraftTrashed(id: string, trashed: boolean, expect
     if (trashed) draft.trashedAt = new Date().toISOString();
     else delete draft.trashedAt;
   });
+}
+
+export async function memoDetail(id: string) {
+  const [snapshot, studio] = await Promise.all([getKnowledgeSnapshot(), readStudioSearchInputs()]);
+  const original = snapshot.notes.find((entry) => entry.id === id);
+  if (!original) return null;
+  const key = sourceId('knowledge', id);
+  const metadata = studio.sources.get(key);
+  const note = currentNote(original, metadata);
+  const source: StudioSource = {
+    id: key, recordId: id, origin: 'knowledge', kind: metadata?.kind ?? 'memo',
+    title: note.title, text: note.rawText, originalText: original.rawText, ownsText: true,
+    tags: metadata?.tags ?? original.initialTags ?? [], url: metadata?.url,
+    sourceUpdatedAt: metadata?.updatedAt ?? original.updatedAt, updatedAt: metadata?.updatedAt ?? original.updatedAt,
+    originLabel: knowledgeOriginLabel(original), readerTargets: sourceAnchorsForReader(note),
+  };
+  return { note, source, history: metadata?.textRevisions ?? [],
+    topics: snapshot.topics.filter((topic) => topic.sourceNoteIds.includes(id)).map(({ id, title }) => ({ id, title })) };
+}
+
+export async function linkMemoToDraft(id: string, draftId: string, revision: number) {
+  const detail = await memoDetail(id);
+  const draft = (await readStudioSearchInputs()).drafts.find((item) => item.id === draftId);
+  if (!draft || !detail) throw new Error('메모 또는 글을 찾을 수 없습니다.');
+  const {source} = detail;
+  if (draft.references.some((ref) => ref.sourceId === source.id)) return draft;
+  if (draft.revision !== revision) throw new Error('글이 변경되었습니다. 다시 선택해 주세요.');
+  return saveStudioDraft({...draft, expectedRevision:revision, references:[...draft.references, {
+    sourceId: source.id, title: source.title.trim().slice(0,MAX_TITLE_CHARS), kind: source.kind,
+    originLabel: source.originLabel.trim().slice(0,200), sourceUpdatedAt: source.updatedAt,
+    excerpt: makeStudioExcerpt(source.text), includeInRequest: false,
+  }]});
 }

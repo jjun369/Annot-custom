@@ -4,6 +4,7 @@ declare global {
   interface Window {
     pageDockDesktop?: {
       selectDirectory: () => Promise<string | null>;
+      setTheme?: (theme: 'system' | 'light' | 'dark') => Promise<void>;
       deepseekWeb?: {
         open: () => Promise<{ mode: 'window' | 'focused' | 'external-fallback' }>;
         clearStoredSession: () => Promise<boolean>;
