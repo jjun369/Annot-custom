@@ -1,3 +1,4 @@
+import { getCurrentNote } from '@/lib/sources-studio';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getKnowledgeAuthStatus } from '@/lib/knowledge-session';
@@ -6,7 +7,7 @@ import { isKnowledgeChatGptOAuth } from '@/lib/knowledge-auth';
 import { KnowledgeModelSelectionError } from '@/lib/knowledge-models';
 import {
   findKnowledgeTopicCandidates,
-  getKnowledgeNote,
+
   markKnowledgeNoteError,
   resetKnowledgeNoteToInbox,
   saveKnowledgeProposals,
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
       }, { status: 401 });
     }
 
-    const note = await getKnowledgeNote(noteId);
+    const note = await getCurrentNote(noteId);
     if (!note) return NextResponse.json({ error: '메모를 찾을 수 없습니다.' }, { status: 404 });
     const candidates = await findKnowledgeTopicCandidates(note.rawText);
     const analysis = await analyzeKnowledgeNote(note, candidates, {
@@ -46,6 +47,10 @@ export async function POST(request: NextRequest) {
       const error = new Error('사용자가 AI 정리를 취소했습니다.');
       error.name = 'AbortError';
       throw error;
+    }
+    const latest = await getCurrentNote(noteId);
+    if (!latest || latest.rawText !== note.rawText || latest.title !== note.title) {
+      return NextResponse.json({ error: '정리 중 메모가 변경되었습니다. 현재 내용으로 다시 정리해 주세요.' }, { status: 409 });
     }
     const reviews = await saveKnowledgeProposals(note.id, analysis);
     return NextResponse.json({ analysis, reviews });

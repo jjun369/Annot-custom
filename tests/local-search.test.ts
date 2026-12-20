@@ -23,7 +23,7 @@ async function saveKnowledge(notes = [note('note-a', '산화막 관찰', '산화
 
 async function saveStudio(drafts = [draft('산화막초안 온도')]) {
   await writeFile(studioPath, JSON.stringify({ version: 1, drafts, sources: [
-    { id: 'knowledge:note-a', title: '자료함 별칭', textOverride: '산화막편집 누설', ownsText: true,
+    { id: 'knowledge:note-a', title: '자료함 별칭', textOverride: '산화막편집 누설 센서 SiO₂–35 "NEAR"', ownsText: true,
       tags: ['소자'], textRevisions: [], createdAt: time, updatedAt: time },
     { id: 'pending:one', tags: [], textRevisions: [], createdAt: time, updatedAt: time,
       pendingCapture: { text: '복구대기 전용', sourceName: 'pending' } },
@@ -52,12 +52,13 @@ afterAll(async () => {
 
 test('finds Korean substrings and mixed technical terms while preserving original text and distinct records', async () => {
   const result = await search.searchLocalRecords('산화막');
-  expect(result.counts).toMatchObject({ note: 1, topic: 1, source: 1, draft: 1 });
-  expect(result.hits.map((hit) => hit.kind).sort()).toEqual(['draft', 'note', 'source', 'topic']);
+  expect(result.counts).toMatchObject({ note: 1, topic: 1, source: 0, draft: 1 });
+  expect(result.hits.map((hit) => hit.kind).sort()).toEqual(['draft', 'note', 'topic']);
   expect((await search.searchLocalRecords('센서'.normalize('NFD'))).hits.map((hit) => hit.id)).toEqual(['note-a']);
   expect((await search.searchLocalRecords('SiO2-35 "NEAR"')).hits[0]?.excerpt).toContain('SiO₂–35 "NEAR"');
   expect((await search.searchLocalRecords('" OR *', 'note')).hits).toEqual([]);
   expect((await search.searchLocalRecords('온도', 'draft')).hits.map((hit) => hit.id)).toEqual(['draft-a']);
+  expect((await search.searchLocalRecords('센서기록')).hits).toEqual([]);
   expect((await search.searchLocalRecords('별칭', 'note')).hits.map((hit) => hit.id)).toEqual(['note-a']);
   expect((await search.searchLocalRecords('과거문구')).hits).toEqual([]);
   expect((await search.searchLocalRecords('복구대기')).hits).toEqual([]);

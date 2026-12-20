@@ -27,6 +27,7 @@ import { KnowledgeFolderCard } from '@/components/knowledge/KnowledgeFolderCard'
 import { KnowledgeLinks } from '@/components/knowledge/KnowledgeLinks';
 import { KnowledgeNoteMarkdown, KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';
 import { NoteRecordActions } from '@/components/common/NoteRecordActions';
+import { NoteEditor } from '@/components/common/NoteEditor';
 import { RecordTrashButton, TrashedRecordNotice } from '@/components/common/RecordTrash';
 import { KnowledgeReviewCard } from '@/components/knowledge/KnowledgeReviewCard';
 import { KnowledgeSplitDialog, type SplitDialogSegment } from '@/components/knowledge/KnowledgeSplitDialog';
@@ -134,6 +135,7 @@ export default function KnowledgePage() {
   const [sourceFilter, setSourceFilter] = useState<KnowledgeRetrievalFilter>('all');
   const [selectedSourceNoteId, setSelectedSourceNoteId] = useState<string | null>(null);
   const [openedInboxNoteId, setOpenedInboxNoteId] = useState<string | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -274,6 +276,11 @@ export default function KnowledgePage() {
   }, [oauthReady, refreshModels]);
   const manualModelUnavailable = modelChoice !== 'auto' && (rejectedModel === modelChoice
     || Boolean(modelCatalog && !modelCatalog.models.some(({ id, verified }) => id === modelChoice && verified)));
+  const processHint = !oauthReady ? 'Codex에서 ChatGPT에 로그인해 주세요.'
+    : modelBusy ? '모델 목록을 확인하고 있습니다.'
+    : !modelCatalog ? '모델 목록을 새로고침해 주세요.'
+    : manualModelUnavailable ? '다른 모델을 선택해 주세요.'
+    : processingId || batchProgress ? '현재 정리가 끝나면 사용할 수 있습니다.' : undefined;
   const canProcessKnowledge = oauthReady && Boolean(modelCatalog) && !modelBusy && !manualModelUnavailable;
   const authNeedsAttention = Boolean(authCheckError);
   const inboxNotes = useMemo(() => data.notes.filter((note) => note.status === 'inbox' || note.status === 'error'), [data.notes]);
@@ -873,7 +880,7 @@ export default function KnowledgePage() {
                 {manualModelUnavailable && <p role="status" className="mb-3 text-xs text-error">선택했던 모델을 사용할 수 없습니다. 자동 또는 다른 모델을 선택해 주세요.</p>}
                 {modelError && <p role="status" className="mb-3 text-xs text-error">{modelError}</p>}
                 {modelCatalog && <p className="mb-3 text-[10px] text-on-surface-variant">Codex 계정 · 사용 가능 {modelCatalog.models.filter((model) => model.verified).length}개 · {new Date(modelCatalog.refreshedAt).toLocaleTimeString()} 확인</p>}
-                <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-bold">다음으로 정리해 볼 메모 {inboxNotes.length}개</h2><p className="mt-1 text-[10px] text-on-surface-variant">원격 AI는 사용자가 요청할 때만 초안을 제안하며, 확인 전에는 정리된 노트를 바꾸지 않습니다.</p>{batchProgress && <p className="mt-1 text-[10px] text-primary">{batchProgress.done}/{batchProgress.total} 처리 중 · 오류가 나면 자동 중지</p>}</div>{batchProgress ? <div className="flex gap-2"><button onClick={() => { stopBatch.current = true; }} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-on-surface-variant">현재 작업 후 중지</button><button onClick={cancelCurrent} className="flex items-center gap-1 rounded-lg bg-red-50 px-3 py-2 text-[10px] font-bold text-error"><StopCircle size={13} />즉시 취소</button></div> : <div className="flex gap-2"><button onClick={() => void processBatch(inboxNotes.slice(0, 10))} disabled={!canProcessKnowledge || !inboxNotes.length || !!processingId} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40"><Sparkles size={13} />원격 AI로 초안 만들기</button>{inboxNotes.length > 10 && <button onClick={() => void processEverything()} disabled={!canProcessKnowledge || !!processingId} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-on-surface-variant disabled:opacity-40">모든 메모의 초안 만들기</button>}</div>}</div>
+                <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-bold">다음으로 정리해 볼 메모 {inboxNotes.length}개</h2><p className="mt-1 text-[10px] text-on-surface-variant">원격 AI는 사용자가 요청할 때만 초안을 제안하며, 확인 전에는 정리된 노트를 바꾸지 않습니다.</p>{batchProgress && <p className="mt-1 text-[10px] text-primary">{batchProgress.done}/{batchProgress.total} 처리 중 · 오류가 나면 자동 중지</p>}</div>{batchProgress ? <div className="flex gap-2"><button onClick={() => { stopBatch.current = true; }} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-on-surface-variant">현재 작업 후 중지</button><button onClick={cancelCurrent} className="flex items-center gap-1 rounded-lg bg-red-50 px-3 py-2 text-[10px] font-bold text-error"><StopCircle size={13} />즉시 취소</button></div> : <div className="flex gap-2"><button onClick={() => void processBatch(inboxNotes.slice(0, 10))} title={!inboxNotes.length ? '먼저 메모를 보관해 주세요.' : processHint} disabled={!canProcessKnowledge || !inboxNotes.length || !!processingId} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40"><Sparkles size={13} />원격 AI로 초안 만들기</button>{inboxNotes.length > 10 && <button onClick={() => void processEverything()} title={processHint} disabled={!canProcessKnowledge || !!processingId} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-on-surface-variant disabled:opacity-40">모든 메모의 초안 만들기</button>}</div>}</div>
               <div className="mt-3 space-y-2">
                 {visibleInboxNotes.map((note) => {
                   const open = openedInboxNoteId === note.id;
@@ -884,12 +891,13 @@ export default function KnowledgePage() {
                       {!open && <span className="mt-1 block truncate text-[11px] leading-4 text-on-surface-variant">{recordPreview(note.rawText)}</span>}
                     </button>
                     {open && <div className="mt-3 border-t border-outline-variant/20 pt-2">
+                      <button type="button" onClick={() => setEditingNoteId(note.id)} className="mb-3 rounded-lg border border-primary/30 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container">메모 수정</button>
                       <KnowledgeNoteText text={note.rawText} sourceName={note.sourceName} />
                       <KnowledgeNoteAttachments note={note} />
                       {note.error && <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-error">{note.error}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
                         {processingId === note.id && !batchProgress ? <button type="button" onClick={cancelCurrent} className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-error">즉시 취소</button>
-                          : <button type="button" onClick={() => void processOne(note.id)} disabled={!canProcessKnowledge || !!processingId || !!batchProgress} className="rounded-lg bg-primary-container px-2.5 py-1.5 text-xs font-semibold text-primary disabled:opacity-40">{note.status === 'error' ? '원격 AI로 다시 정리' : '원격 AI로 정리'}</button>}
+                          : <button type="button" onClick={() => void processOne(note.id)} title={processHint} disabled={!canProcessKnowledge || !!processingId || !!batchProgress} className="rounded-lg bg-primary-container px-2.5 py-1.5 text-xs font-semibold text-primary disabled:opacity-40">{note.status === 'error' ? '원격 AI로 다시 정리' : '원격 AI로 정리'}</button>}
                       </div>
                       {!processingId && !batchProgress && <NoteRecordActions id={note.id} onTrash={async () => {
                         setOpenedInboxNoteId(null);
@@ -946,7 +954,7 @@ export default function KnowledgePage() {
                     if (result.kind === 'topic') { setSelectedTopicId(result.topic.id); setSelectedSourceNoteId(null); }
                     else { setSelectedSourceNoteId(result.note.id); setSelectedTopicId(null); }
                   }} className={`w-full rounded-xl px-3 py-2.5 text-left hover:bg-surface-container ${(result.kind === 'topic' && result.topic.id === selectedTopicId) || (result.kind === 'source' && result.note.id === selectedSourceNoteId) ? 'bg-primary-container text-primary' : ''}`}>
-                    <span className="block truncate text-xs font-bold">{result.kind === 'source' ? '원본 메모 · ' : ''}{result.title}</span><span className="mt-1 block truncate text-[10px] text-outline">{result.detail}</span><span className="mt-1 block truncate text-[10px] leading-4 text-on-surface-variant">{result.preview}</span>
+                    <span className="block truncate text-xs font-bold">{result.kind === 'source' ? '메모 · ' : ''}{result.title}</span><span className="mt-1 block truncate text-[10px] text-outline">{result.detail}</span><span className="mt-1 block truncate text-[10px] leading-4 text-on-surface-variant">{result.preview}</span>
                   </button>) : visibleTopics.map((topic) => <button key={topic.id} onClick={() => { setSelectedTopicId(topic.id); setSelectedSourceNoteId(null); }} className={`w-full rounded-xl px-3 py-2.5 text-left ${selectedTopicId === topic.id ? 'bg-primary-container text-primary' : 'hover:bg-surface-container'}`}><span className="block truncate text-xs font-bold">{topic.title}</span><span className="mt-1 block truncate text-[10px] leading-4 text-on-surface-variant">{topic.summary}</span></button>)}
                   {showRetrievalResults && !retrievalResults.length && <p className="p-4 text-xs text-on-surface-variant">일치하는 주제나 원본 메모가 없습니다.</p>}
                   {showRetrievalResults && retrievalResults.length > topicVisible && <button onClick={() => setTopicVisible((value) => value + 50)} className="w-full rounded-lg bg-surface-container py-2 text-[10px] font-bold text-on-surface-variant">결과 50개 더 보기</button>}
@@ -961,11 +969,12 @@ export default function KnowledgePage() {
                 const anchor = matchedAnchor?.kind === 'source' ? matchedAnchor.readerAnchor
                   : note.sourceAnchors?.find((item) => item.documentId && item.page);
                 return <article className="rounded-2xl border border-outline-variant/25 bg-white p-6 lg:p-8">
-                  <div className="text-[10px] font-semibold text-outline">원본 메모 · {note.sourceName} · {dateLabel(note.createdAt)} · {knowledgeProvenanceLabel(note.provenance?.kind)}</div><h3 className="mt-2 text-xl font-bold">{note.title || note.sourceName}</h3>{note.summary && <p className="mt-2 text-sm leading-6 text-on-surface-variant">{note.summary}</p>}
+                  <div className="text-[10px] font-semibold text-outline">메모 · {note.sourceName} · {dateLabel(note.createdAt)} · {knowledgeProvenanceLabel(note.provenance?.kind)}</div><h3 className="mt-2 text-xl font-bold">{note.title || note.sourceName}</h3>{note.summary && <p className="mt-2 text-sm leading-6 text-on-surface-variant">{note.summary}</p>}
                   {anchor ? <div className="mt-4 rounded-xl bg-surface-container-low p-3"><p className="text-[10px] font-semibold text-on-surface-variant">저장된 원문 위치 · p.{anchor.page} — 저장된 영역 좌표가 유효하면 Reader에서 잠시 강조합니다. 텍스트 선택 자체를 재생성하지는 않습니다.</p>{anchor.text && <blockquote className="mt-2 border-l-2 border-primary/40 pl-3 text-xs leading-5">{anchor.text}</blockquote>}<button type="button" onClick={() => void openSourceNote(note, anchor)} className="mt-3 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">원문 PDF p.{anchor.page} 열기</button></div> : <p className="mt-4 rounded-xl bg-surface-container-low p-3 text-xs text-on-surface-variant">이 메모에는 연결된 PDF 페이지가 없습니다. 메모와 출처 정보는 확인할 수 있지만 원문 PDF로 바로 이동할 수 없습니다.</p>}
                   <div className="mt-5"><h4 className="text-xs font-bold">이 메모를 근거로 한 정리</h4>{linkedTopics.length ? <div className="mt-2 flex flex-wrap gap-2">{linkedTopics.map((topic) => <button key={topic.id} onClick={() => { setSelectedTopicId(topic.id); setSelectedSourceNoteId(null); }} className="rounded-lg bg-primary-container px-3 py-2 text-[10px] font-bold text-primary">{topic.title} · Rev.{topic.revision}</button>)}</div> : <p className="mt-2 text-xs text-on-surface-variant">아직 이 원본을 포함한 정리된 주제가 없습니다.</p>}</div>
                   <section className="mt-5 rounded-xl bg-surface-container-low p-4">
                     <h4 className="text-xs font-bold">저장된 메모 본문</h4>
+                    <button type="button" onClick={() => setEditingNoteId(note.id)} className="mb-3 rounded-lg border border-primary/30 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container">메모 수정</button>
                     <KnowledgeNoteText key={note.id} text={note.rawText} sourceName={note.sourceName} />
                     <KnowledgeNoteAttachments note={note} />
                     <NoteRecordActions key={`actions:${note.id}`} id={note.id} onTrash={async () => {
@@ -981,6 +990,11 @@ export default function KnowledgePage() {
           </section>}
         </div></section>
       </div>
+      {editingNoteId && <NoteEditor key={editingNoteId} id={editingNoteId} onClose={() => setEditingNoteId(null)}
+        onSaved={() => {
+          setMessage({ text: '메모 수정 내용을 저장했습니다.' });
+          void refresh().catch(() => setMessage({ text: '저장했습니다. 목록을 다시 불러와 주세요.', error: true }));
+        }} />}
       {splitPreview && <KnowledgeSplitDialog sourceName={splitPreview.sourceName} charCount={splitPreview.charCount} segments={splitPreview.segments} warnings={splitPreview.warnings} allowSingle={splitPreview.charCount <= 100_000} busy={splitBusy} onCancel={() => { if (!splitBusy) { setSplitPreview(null); setManualQueue([]); } }} onImport={(mode) => void importSplitPreview(mode)} />}
     </main>
   );

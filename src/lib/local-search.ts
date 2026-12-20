@@ -6,7 +6,7 @@ import { getWorkspaceRoot } from '@/lib/annot-sessions';
 import { getKnowledgeSnapshot } from '@/lib/knowledge-store';
 import { knowledgeProvenanceLabel } from '@/lib/knowledge-provenance';
 import { findResearchSearchChunk, getDocumentById, getDocumentChunks, getResearchDb, listDocuments, searchDocuments, verifyResearchPdfIdentity } from '@/lib/research-db';
-import { readStudioSearchInputs } from '@/lib/sources-studio';
+import { currentNote, readStudioSearchInputs } from '@/lib/sources-studio';
 import { LOCAL_SEARCH_KINDS, type EvidenceOrigin, type EvidenceReference, type EvidenceResolution, type EvidenceScope, type LocalSearchHit, type LocalSearchKind, type LocalSearchLocation, type LocalSearchResult } from '@/lib/local-search-types';
 import { annotationOwner, conversationOwner, pdfSessionFolder, type SearchOwner, type SearchRecord } from '@/lib/local-search-reader';
 import { buildKnowledgeReaderUrl } from '@/lib/knowledge-retrieval';
@@ -67,17 +67,12 @@ async function canonicalRecords(): Promise<SearchRecord[]> {
   const [knowledge, studio] = await Promise.all([getKnowledgeSnapshot(), readStudioSearchInputs()]);
   const noteDocuments = new Map(knowledge.notes.map((note) => [note.id, (note.sourceAnchors ?? []).flatMap((anchor) => anchor.documentId ? [anchor.documentId] : [])]));
   return [
-    ...knowledge.notes.flatMap((note): SearchRecord[] => {
-      const source = studio.sources.get(`knowledge:${note.id}`);
-      const title = note.title || note.sourceName;
-      const records: SearchRecord[] = [{ kind: 'note', id: note.id, title,
+    ...knowledge.notes.map((original): SearchRecord => {
+      const source = studio.sources.get(`knowledge:${original.id}`);
+      const note = currentNote(original, source);
+      return { kind: 'note', id: note.id, title: note.title || note.sourceName,
         provenance: knowledgeProvenanceLabel(note.provenance?.kind), text: note.rawText,
-        version: note.updatedAt, documentIds: noteDocuments.get(note.id), tags: [...(source?.tags ?? []), ...(source?.title && source.title !== title ? [source.title] : [])] }];
-      if (source?.ownsText && source.textOverride?.trim() && source.textOverride !== note.rawText) {
-        records.push({ kind: 'source', id: source.id, title: source.title ?? title, provenance: '사용자 편집본',
-          text: source.textOverride, version: source.updatedAt, tags: source.tags, documentIds: noteDocuments.get(note.id) });
-      }
-      return records;
+        version: note.updatedAt, documentIds: noteDocuments.get(note.id), tags: source?.tags };
     }),
     ...knowledge.topics.map((topic): SearchRecord => ({ kind: 'topic', id: topic.id,
       title: topic.title, provenance: knowledgeProvenanceLabel(topic.provenance?.kind),

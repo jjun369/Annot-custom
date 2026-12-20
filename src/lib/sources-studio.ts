@@ -70,7 +70,7 @@ interface SourceMetadata {
   textOverride?: string;
   ownsText?: boolean;
   pendingCapture?: { sourceName: string; text: string };
-  textRevisions: Array<{ text: string; savedAt: string }>;
+  textRevisions: Array<{ text: string; title?: string; savedAt: string }>;
   createdAt: string;
   updatedAt: string;
 }
@@ -357,6 +357,29 @@ export async function readStudioSearchInputs() {
   };
 }
 
+// Keep the capture immutable. All editable views resolve the same Studio overlay.
+export function currentNote(note: KnowledgeNote, metadata?: SourceMetadata): KnowledgeNote {
+  if (!metadata) return note;
+  return {
+    ...note,
+    title: metadata.title || note.title,
+    rawText: metadata.textOverride ?? note.rawText,
+    updatedAt: metadata.updatedAt > note.updatedAt ? metadata.updatedAt : note.updatedAt,
+  };
+}
+
+export async function getCurrentKnowledgeSnapshot() {
+  const [snapshot, studio] = await Promise.all([getKnowledgeSnapshot(), readStudioSearchInputs()]);
+  return {
+    ...snapshot,
+    notes: snapshot.notes.map((note) => currentNote(note, studio.sources.get(sourceId('knowledge', note.id)))),
+  };
+}
+
+export async function getCurrentNote(id: string) {
+  return (await getCurrentKnowledgeSnapshot()).notes.find((note) => note.id === id);
+}
+
 export async function getStudioSnapshot(): Promise<{ drafts: StudioDraft[]; sources: StudioSource[]; warnings: string[] }> {
   await writeQueue;
   const warnings = await reconcilePendingCaptures();
@@ -382,7 +405,7 @@ export async function getStudioSnapshot(): Promise<{ drafts: StudioDraft[]; sour
       originLabel: knowledgeOriginLabel(note),
       sourceUpdatedAt: note.updatedAt,
       updatedAt: metadata?.updatedAt ?? note.updatedAt,
-      ownsText: metadata?.ownsText === true,
+      ownsText: true,
       ...(sourceAnchorsForReader(note)?.length ? { readerTargets: sourceAnchorsForReader(note) } : {}),
     });
   }
@@ -540,10 +563,12 @@ export async function updateStudioSource(input: {
       metadata = { id: input.id, tags: [], textRevisions: [], createdAt: current.updatedAt, updatedAt: current.updatedAt };
       store.sources.push(metadata);
     }
-    if (input.text !== undefined && input.text !== current.text) {
+    const titleChanged = input.title !== undefined && input.title.trim() !== current.title;
+    if (current.origin === 'knowledge') metadata.ownsText = true;
+    if ((input.text !== undefined && input.text !== current.text) || (current.ownsText && titleChanged)) {
       if (metadata.textRevisions.length >= 100) throw new Error('이 자료의 편집 이력이 최대 100 revision에 도달했습니다. 내보내기/보관 후 새 자료로 분리해 주세요.');
-      metadata.textRevisions.push({ text: current.text, savedAt: now });
-      metadata.textOverride = input.text;
+      metadata.textRevisions.push({ text: current.text, title: current.title, savedAt: now });
+      if (input.text !== undefined) metadata.textOverride = input.text;
     }
     if (input.title !== undefined) metadata.title = input.title.trim().slice(0, MAX_TITLE_CHARS);
     if (input.kind !== undefined) {

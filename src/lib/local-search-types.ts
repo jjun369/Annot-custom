@@ -1,5 +1,5 @@
 export const LOCAL_SEARCH_KINDS = {
-  note: 'Knowledge 원본 메모',
+  note: '메모',
   topic: 'Knowledge 위키',
   source: 'Sources 편집본',
   draft: 'Studio 저장 초안',

@@ -7,6 +7,7 @@ import {
   createStudioMemo,
   copyStudioSourceToDraft,
   getStudioSnapshot,
+  readStudioSearchInputs,
   saveStudioDraft,
   setStudioDraftTrashed,
   updateStudioSource,
@@ -17,8 +18,14 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const historyId = new URL(request.url).searchParams.get('history');
+    if (historyId) {
+      const { sources } = await readStudioSearchInputs();
+      const textRevisions = sources.get(historyId)?.textRevisions ?? [];
+      return NextResponse.json({ textRevisions }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json(await getStudioSnapshot(), { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '자료를 불러오지 못했습니다.' }, { status: 500 });

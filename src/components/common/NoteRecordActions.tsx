@@ -32,8 +32,14 @@ export function NoteRecordActions({ id, onTrash, onFinish }: {
       });
       const body = await response.json() as { topic?: { id: string }; draft?: { id: string }; error?: string };
       if (!response.ok) throw new Error(body.error || '메모 요청을 처리하지 못했습니다.');
-      if (body.topic) await onFinish?.(body.topic.id);
-      else if (body.draft) router.push(`/studio?draft=${encodeURIComponent(body.draft.id)}`);
+      if (body.topic) {
+        if (!onFinish) throw new Error('완성본을 열 수 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
+        await onFinish(body.topic.id);
+      } else if (body.draft) {
+        router.push(`/studio?draft=${encodeURIComponent(body.draft.id)}`);
+      } else {
+        throw new Error('저장은 완료했지만 다음 화면을 확인하지 못했습니다. 화면을 새로고침해 주세요.');
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '메모 요청을 처리하지 못했습니다.');
     } finally {

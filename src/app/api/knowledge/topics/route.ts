@@ -1,3 +1,4 @@
+import { getCurrentNote } from '@/lib/sources-studio';
 import { NextRequest, NextResponse } from 'next/server';
 
 import {
@@ -14,7 +15,7 @@ export async function POST(request: NextRequest) {
     if (typeof noteId !== 'string' || !noteId || noteId.length > 220) {
       return NextResponse.json({ error: '보관할 메모를 선택해 주세요.' }, { status: 400 });
     }
-    return NextResponse.json({ topic: await publishFinishedKnowledgeNote(noteId) });
+    return NextResponse.json({ topic: await publishFinishedKnowledgeNote(noteId, await getCurrentNote(noteId)) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '정리된 노트를 저장하지 못했습니다.' }, { status: 409 });
   }

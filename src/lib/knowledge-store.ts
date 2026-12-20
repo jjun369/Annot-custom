@@ -790,7 +790,7 @@ function topicRevision(
   };
 }
 
-export async function publishFinishedKnowledgeNote(noteId: string): Promise<KnowledgeTopic> {
+export async function publishFinishedKnowledgeNote(noteId: string, current?: Pick<KnowledgeNote, 'title' | 'rawText'>): Promise<KnowledgeTopic> {
   return mutateStore((store) => {
     const note = store.notes.find((item) => item.id === noteId && !item.trashedAt);
     if (!note) throw new Error('활성 메모를 찾을 수 없습니다.');
@@ -801,9 +801,9 @@ export async function publishFinishedKnowledgeNote(noteId: string): Promise<Know
     }
     const id = randomUUID();
     const now = timestamp();
-    const title = note.title.replace(/^#{1,6}\s+/, '').trim() || note.sourceName;
+    const title = (current?.title ?? note.title).replace(/^#{1,6}\s+/, '').trim() || note.sourceName;
     const topic: KnowledgeTopic = {
-      id, title, slug: slugify(title, id.slice(0, 8)), summary: note.summary, bodyMarkdown: note.rawText,
+      id, title, slug: slugify(title, id.slice(0, 8)), summary: current && current.rawText !== note.rawText ? '' : note.summary, bodyMarkdown: current?.rawText ?? note.rawText,
       sourceNoteIds: [note.id], revision: 1, revisions: [], createdAt: now, updatedAt: now,
       ...(note.provenance ? { provenance: structuredClone(note.provenance) } : {}),
     };

@@ -1,5 +1,7 @@
 # Current state
 
+Editable notes share the Studio title and body overlay across Knowledge, search and AI processing. The original capture and prior edits remain available for restoration.
+
 내 기록 groups 모은 자료, 지식 노트 and 글 초안. Sources uses a two-pane list and reader with inline filters and two-line rows.
 
 Sources and Knowledge share one note identity. The record trash hides that note from both active lists and local search. Existing links to a trashed note or draft offer restoration of the same record. Restoration reuses the note ID, review state and attachments, or the draft's saved text and reference snapshots. A reader can copy a source note into a new Studio draft or save a finished inbox note directly as a Knowledge topic.
@@ -136,7 +138,7 @@ Mobile Knowledge final verification (2026-09-08): docs check, ESLint, TypeScript
 
 - Mobile Knowledge follow-up (2026-09-08): Settings supports explicit standalone topic/note selections and knowledge-only mobile PDFs. Selected content remains distinct from portable recovery backups; no schema or backup-format change. Synthetic five-page phone-width PDF visual QA passed (Korean, full final marker, no unselected-note leakage). Browser Settings interaction and real-phone offline behaviour remain unverified; the browser QA connection did not complete. The existing installer was not refreshed.
 
-- App version: 0.10.2
+- App version: 0.10.3
 - Status: PageDock 0.10.0 includes the local Library Evidence comparison and Studio citation review follow-up described above.
 - Codex transport: standalone CLI remains preferred; OpenCodex desktop-app installations with a protected internal binary fall back to the existing ChatGPT OAuth account transport. Settings validation uses the authenticated model catalog without consuming a Codex turn, and account fallback chat reuses only the latest bounded persisted conversation messages.
 - Release baseline: PageDock 0.10.0 is an unsigned local Windows build.

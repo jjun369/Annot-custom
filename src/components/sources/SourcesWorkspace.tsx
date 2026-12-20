@@ -29,13 +29,13 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
   return body;
 }
 
-function SourceDialog({
+export function SourceDialog({
   mode, source, onClose, onCreated, onUpdated,
 }: {
   mode: Exclude<ComposeKind, null>;
   source?: StudioSource;
   onClose: () => void;
-  onCreated: (source: StudioSource) => void;
+  onCreated?: (source: StudioSource) => void;
   onUpdated: (source: StudioSource) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -49,8 +49,28 @@ function SourceDialog({
   const [tags, setTags] = useState(source?.tags.join(', ') ?? '');
   const [text, setText] = useState(mode === 'edit' && source?.ownsText ? source.text : '');
   const [error, setError] = useState('');
+  const [history, setHistory] = useState<Array<{ title?: string; text: string; savedAt: string }>>([]);
+  const [notice, setNotice] = useState('');
 
-  useEffect(() => { busyRef.current = busy; closeRef.current = onClose; }, [busy, onClose]);
+  useEffect(() => {
+    if (mode !== 'edit' || !source?.ownsText) return;
+    let cancelled = false;
+    void fetch(`/api/sources-studio?history=${encodeURIComponent(source.id)}`, { cache: 'no-store' })
+      .then(readJson)
+      .then((body) => {
+        if (!cancelled && Array.isArray(body.textRevisions)) setHistory(body.textRevisions as typeof history);
+      })
+      .catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : '수정 이력을 불러오지 못했습니다.'); });
+    return () => { cancelled = true; };
+  }, [mode, source?.id, source?.ownsText]);
+
+  const requestClose = () => {
+    if (busy) return;
+    const dirty = mode === 'edit' && source && (title !== source.title || (source.ownsText && text !== source.text)
+      || kind !== source.kind || url !== (source.url ?? '') || tags !== source.tags.join(', '));
+    if (!dirty || window.confirm('저장하지 않은 수정이 있습니다. 닫을까요?')) onClose();
+  };
+  useEffect(() => { busyRef.current = busy; closeRef.current = requestClose; });
 
   useEffect(() => {
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -65,6 +85,7 @@ function SourceDialog({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -75,7 +96,7 @@ function SourceDialog({
           body: JSON.stringify({ action: mode, title, url, kind, text, tags: tagList }),
         });
         const body = await readJson(response);
-        onCreated(body.source as StudioSource);
+        onCreated?.(body.source as StudioSource);
       } else if (source) {
         const response = await fetch('/api/sources-studio', {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -91,14 +112,14 @@ function SourceDialog({
     }
   };
 
-  const heading = mode === 'memo' ? '새 개인 메모' : mode === 'clip' ? '클립 추가' : '자료 메타데이터 편집';
+  const heading = mode === 'memo' ? '새 개인 메모' : mode === 'clip' ? '클립 추가' : source?.ownsText ? '메모 수정' : '자료 정보 수정';
   const original = source?.originalText ?? '';
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/35 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) requestClose(); }}>
       <form role="dialog" aria-modal="true" aria-labelledby="source-dialog-title" onSubmit={submit} className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-outline-variant/30 bg-surface-container-lowest p-5 shadow-ambient">
         <div className="flex items-start justify-between gap-4">
           <div><p className="text-[10px] font-bold uppercase tracking-[.14em] text-primary">자료함</p><h2 id="source-dialog-title" className="mt-1 text-lg font-bold text-on-surface">{heading}</h2></div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container" aria-label="닫기"><X size={17} /></button>
+          <button type="button" onClick={requestClose} disabled={busy} className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container" aria-label="닫기"><X size={17} /></button>
         </div>
         <label className="mt-4 block text-xs font-semibold text-on-surface">제목
           <input ref={titleRef} required maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2.5 outline-none focus:border-primary" />
@@ -119,13 +140,18 @@ function SourceDialog({
           <textarea required maxLength={200_000} value={text} onChange={(event) => setText(event.target.value)} rows={9} className="mt-1 w-full resize-y rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2.5 font-normal leading-6 outline-none focus:border-primary" placeholder="PDF 없이도 저장할 수 있습니다. 웹페이지는 직접 복사한 텍스트만 붙여 넣습니다." />
         </label>}
         {mode === 'edit' && source && <>
-          {source.ownsText ? <label className="mt-3 block text-xs font-semibold text-on-surface">내 편집본
+          {source.ownsText ? <>
+          <label className="mt-3 block text-xs font-semibold text-on-surface">본문
             <textarea required maxLength={200_000} value={text} onChange={(event) => setText(event.target.value)} rows={9} className="mt-1 w-full resize-y rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2.5 font-normal leading-6 outline-none focus:border-primary" />
-            <span className="mt-1 block text-[10px] font-normal text-on-surface-variant">이전 글은 수정 이력에 남고, 지식 검토함에 보관한 원문은 바뀌지 않습니다.</span>
-        </label> : <div className="mt-3 rounded-xl bg-surface-container-low p-3 text-xs leading-5 text-on-surface-variant">원문은 기존 {source.origin === 'research' ? '리서치 자료' : '지식 메모'}에 보관됩니다. 여기서는 제목·분류·태그만 바꾸며 원문은 그대로 둡니다.{original ? <span className="mt-2 block max-h-32 overflow-auto whitespace-pre-wrap text-[11px]">{original.slice(0, 1200)}</span> : null}</div>}
+            <span className="mt-1 block text-[10px] font-normal text-on-surface-variant">모은 자료와 지식 노트에 함께 반영됩니다. 이전 글은 수정 이력에서 복원할 수 있습니다.</span>
+          </label>
+          {original && <button type="button" onClick={() => { setText(original); setNotice('원문을 편집란에 불러왔습니다. 저장을 눌러 적용하세요.'); }} className="mt-2 rounded-lg border border-outline-variant/25 px-3 py-2 text-xs font-semibold hover:bg-surface-container">원문으로 되돌리기</button>}
+          {history.length > 0 && <fieldset className="mt-4 rounded-xl border border-outline-variant/25 p-3"><legend className="px-1 text-xs font-semibold">이전 수정본</legend><div className="max-h-40 space-y-1 overflow-auto">{[...history].reverse().map((revision, index) => <button key={`${revision.savedAt}-${index}`} type="button" onClick={() => { setText(revision.text); if (revision.title) setTitle(revision.title); setNotice('이전 수정본을 불러왔습니다. 저장을 눌러 복원하세요.'); }} className="block w-full truncate rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface-container">{new Date(revision.savedAt).toLocaleString()} · {revision.title || '본문 수정본'} · {revision.text.slice(0, 48)}</button>)}</div></fieldset>}
+          </> : <div className="mt-3 rounded-xl bg-surface-container-low p-3 text-xs leading-5 text-on-surface-variant">원문은 기존 {source.origin === 'research' ? '리서치 자료' : '지식 메모'}에 보관됩니다. 여기서는 제목·분류·태그만 바꾸며 원문은 그대로 둡니다.{original ? <span className="mt-2 block max-h-32 overflow-auto whitespace-pre-wrap text-[11px]">{original.slice(0, 1200)}</span> : null}</div>}
         </>}
+        {notice && <p role="status" className="mt-3 rounded-lg bg-primary-container/50 px-3 py-2 text-xs text-primary">{notice}</p>}
         {error && <p role="alert" className="mt-3 rounded-lg bg-error-container px-3 py-2 text-xs text-on-error-container">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={onClose} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-semibold text-on-surface-variant hover:bg-surface-container">취소</button><button type="submit" disabled={busy} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary disabled:opacity-50">{busy && <LoaderCircle size={14} className="animate-spin" />}{busy ? '저장 중…' : '저장'}</button></div>
+        <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={requestClose} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-semibold text-on-surface-variant hover:bg-surface-container">취소</button><button type="submit" disabled={busy} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary disabled:opacity-50">{busy && <LoaderCircle size={14} className="animate-spin" />}{busy ? '저장 중…' : '저장'}</button></div>
       </form>
     </div>
   );
@@ -142,6 +168,7 @@ export function SourcesWorkspace() {
   const [dialog, setDialog] = useState<ComposeKind>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [synthesisOpen, setSynthesisOpen] = useState(false);
+  const [savedId, setSavedId] = useState('');
   const [loadError, setLoadError] = useState('');
   const importRef = useRef<HTMLDivElement>(null);
   const initialSourceRead = useRef(false);
@@ -208,7 +235,7 @@ export function SourcesWorkspace() {
     const readerHref = target && root ? buildKnowledgeSourceReaderUrl(root, target) : null;
     if (readerHref) return { href: readerHref, external: false };
     if (source.url) return { href: source.url, external: true };
-    if (source.origin === 'wiki') return { href: '/knowledge', external: false };
+    if (source.origin === 'wiki') return { href: `/knowledge?topic=${encodeURIComponent(source.recordId)}`, external: false };
     if (source.origin === 'research') return { href: '/research', external: false };
     return null;
   };
@@ -246,7 +273,7 @@ export function SourcesWorkspace() {
           {loadError ? <div className="m-3 rounded-lg bg-error-container p-3 text-xs text-on-error-container" role="alert">{loadError}<button type="button" onClick={() => void refresh()} className="ml-2 underline">다시 시도</button></div> : null}
           {warnings.map((warning) => <p key={warning} className="border-b border-outline-variant/15 bg-tertiary-container/40 px-3 py-2 text-[10px] text-on-surface-variant">{warning}</p>)}
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-            {filtered.map((source) => <button key={source.id} type="button" aria-pressed={source.id === selected?.id} onClick={() => setSelectedId(source.id)} className={`mb-1 block w-full rounded-lg border px-3 py-2 text-left ${source.id === selected?.id ? 'border-primary/25 bg-primary-container/70' : 'border-transparent hover:bg-surface-container-low'}`}>
+            {filtered.map((source) => <button key={source.id} type="button" aria-pressed={source.id === selected?.id} onClick={() => { setSavedId(''); setSelectedId(source.id); }} className={`mb-1 block w-full rounded-lg border px-3 py-2 text-left ${source.id === selected?.id ? 'border-primary/25 bg-primary-container/70' : 'border-transparent hover:bg-surface-container-low'}`}>
               <span className="block truncate text-[13px] font-semibold text-on-surface" title={recordDisplayTitle(source.title)}>{recordDisplayTitle(source.title)}</span>
               <span className="mt-0.5 block truncate text-[11px] text-on-surface-variant" title={[KIND_LABELS[source.kind], ...source.tags.map((tag) => '#' + tag)].join(' · ')}>{[KIND_LABELS[source.kind], ...source.tags.slice(0, 2).map((tag) => '#' + tag)].join(' · ')}</span>
             </button>)}
@@ -261,7 +288,7 @@ export function SourcesWorkspace() {
                 <div className="flex shrink-0 flex-wrap gap-1.5">
                   {originalTarget && <a href={originalTarget.href} target={originalTarget.external ? '_blank' : undefined} rel={originalTarget.external ? 'noreferrer' : undefined} className="flex h-8 items-center gap-1.5 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container"><ExternalLink size={13} />원문 열기</a>}
                   <Link href={`/studio?source=${encodeURIComponent(selected.id)}`} className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[10px] font-bold text-on-primary"><Pencil size={13} />초안에 쓰기</Link>
-                  <button type="button" onClick={() => setDialog('edit')} className="flex h-8 items-center gap-1.5 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container"><Pencil size={13} />편집</button>
+                  <button type="button" onClick={() => { setSavedId(''); setDialog('edit'); }} className="flex h-8 items-center gap-1.5 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container"><Pencil size={13} />편집</button>
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-1.5">{selected.tags.map((tag) => <button key={tag} type="button" onClick={() => setTagFilter(tag)} className="rounded-full bg-surface-container px-2.5 py-1 text-[10px] text-on-surface-variant">#{tag}</button>)}</div>
@@ -271,14 +298,15 @@ export function SourcesWorkspace() {
                 <Link href={`/knowledge?note=${encodeURIComponent(selected.recordId)}`} className="mt-3 inline-block text-xs font-semibold text-primary underline">지식 노트에서 보기</Link>
                 <NoteRecordActions key={selected.id} id={selected.recordId} onTrash={refresh} />
               </>}
-              <SourceText key={selected.id} text={selected.text} original={selected.originalText} ownsText={selected.ownsText} />
+              {savedId === selected.id && <p role="status" className="mt-2 text-xs text-primary">수정 내용을 저장했습니다.</p>}
+              <SourceText key={`${selected.id}-${selected.updatedAt}`} text={selected.text} original={selected.originalText} ownsText={selected.ownsText} />
             </div>
           </> : linkedNoteId && !loadError ? <TrashedRecordNotice key={linkedNoteId} id={linkedNoteId} kind="note" onRestore={refresh} />
             : <div className="flex h-full flex-col items-center justify-center text-center text-on-surface-variant"><FolderOpen size={28} /><p className="mt-2 text-sm font-semibold">자료를 선택해 주세요</p><p className="mt-1 text-xs">새 메모는 PDF 없이도 만들 수 있습니다.</p></div>}
         </section>
       </div>
     </div>
-    {dialog && <SourceDialog key={`${dialog}-${selected?.id ?? 'new'}`} mode={dialog} source={dialog === 'edit' ? selected ?? undefined : undefined} onClose={() => setDialog(null)} onCreated={(source) => { newSource(source); void refresh(); }} onUpdated={(source) => { setSources((items) => items.map((item) => item.id === source.id ? source : item)); }} />}
+    {dialog && <SourceDialog key={`${dialog}-${selected?.id ?? 'new'}`} mode={dialog} source={dialog === 'edit' ? selected ?? undefined : undefined} onClose={() => setDialog(null)} onCreated={(source) => { newSource(source); void refresh(); }} onUpdated={(source) => { setSavedId(source.id); setQuery(''); setKindFilter('all'); setTagFilter(''); setSources((items) => items.map((item) => item.id === source.id ? source : item)); setSelectedId(source.id); }} />}
     <ConceptSynthesisDialog open={synthesisOpen} root={root} onClose={() => setSynthesisOpen(false)} />
   </div>;
 }

@@ -1,8 +1,9 @@
+import { getCurrentKnowledgeSnapshot } from '@/lib/sources-studio';
 import { NextRequest, NextResponse } from 'next/server';
 
 import {
   captureKnowledgeNotes,
-  getKnowledgeSnapshot,
+
   getKnowledgeStoreInfo,
   normalizeKnowledgeProvenance,
   normalizeKnowledgeSourceAnchors,
@@ -14,7 +15,7 @@ const MAX_CAPTURE_TOTAL_CHARS = 1_000_000;
 const MAX_CAPTURE_SOURCE_NAME_CHARS = 300;
 
 export async function GET() {
-  const [snapshot, storeInfo] = await Promise.all([getKnowledgeSnapshot(), getKnowledgeStoreInfo()]);
+  const [snapshot, storeInfo] = await Promise.all([getCurrentKnowledgeSnapshot(), getKnowledgeStoreInfo()]);
   return NextResponse.json({ ...snapshot, storeInfo });
 }
 

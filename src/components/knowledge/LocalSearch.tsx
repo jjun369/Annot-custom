@@ -108,9 +108,9 @@ export function LocalSearch({ onOpen, inDialog = false }: { onOpen: (hit: LocalS
       <select aria-label="로컬 검색 자료 유형" value={kind} onChange={(event) => { clearSelection(); setResult(undefined); setCursor(undefined); setKind(event.target.value as LocalSearchKind | ''); }}
         className="rounded-lg border border-outline-variant/30 px-3 py-2 text-xs">
         <option value="">모든 자료 유형</option>
-        {Object.entries(LOCAL_SEARCH_KINDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        {Object.entries(LOCAL_SEARCH_KINDS).filter(([value]) => value !== 'source').map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-      <button type="button" disabled={!needle || composing} onClick={() => { clearSelection(); setCursor(undefined); setGeneration((value) => value + 1); }}
+      <button type="button" disabled={!needle || composing} title={!needle ? '검색어를 입력해 주세요.' : composing ? '한글 입력을 완료해 주세요.' : '검색 결과 새로고침'} onClick={() => { clearSelection(); setCursor(undefined); setGeneration((value) => value + 1); }}
         className="rounded-lg bg-surface-container px-3 py-2 text-xs disabled:opacity-50">새로고침</button>
       <button type="button" onClick={() => {
         if (!rebuilding) { void rebuild(); return; }
@@ -125,7 +125,7 @@ export function LocalSearch({ onOpen, inDialog = false }: { onOpen: (hit: LocalS
     {current?.data && <>
       <p role="status" className="mt-2 text-[11px] text-on-surface-variant">
         {current.data.fallback && <span className="block">색인을 사용할 수 없어 저장된 메모만 검색했습니다.</span>}
-        원본 {current.data.counts.note} · 위키 {current.data.counts.topic} · 편집본 {current.data.counts.source} · 초안 {current.data.counts.draft}
+        메모 {current.data.counts.note} · 위키 {current.data.counts.topic} · 초안 {current.data.counts.draft}
         {' · '}하이라이트 {current.data.counts.highlight} · 영역 {current.data.counts.region} · 대화 메시지 {current.data.counts.chat}
         {' · '}Research 문서 {current.data.counts.research} · 프로젝트 {current.data.counts.project} · 분석 {current.data.counts.report} · 본문 색인 PDF {current.data.counts.chunk}
         {' · '}Excel 행 {current.data.counts.excel}{` · 검색 결과 ${current.data.hits.length}건`}{current.data.truncated ? ' · 일부 표시' : ''}
