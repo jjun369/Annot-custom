@@ -1,15 +1,27 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PageDock Tauri",
-  "version": "0.11.0",
-  "identifier": "app.pagedock.preview",
-  "build": { "frontendDist": "startup" },
-  "app": { "windows": [] },
+  "productName": "PageDock Native Preview",
+  "version": "0.12.0",
+  "identifier": "app.pagedock.nativepreview",
+  "build": {
+    "frontendDist": "../dist-web"
+  },
+  "app": {
+    "windows": []
+  },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["../build/icon.ico", "../build/icon.png"],
-    "resources": { "../dist-tauri/runtime/": "runtime/" },
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../build/icon.ico",
+      "../build/icon.png"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

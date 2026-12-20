@@ -23,9 +23,12 @@ describe('cross-platform runtime policy', () => {
     expect(getCommonPythonCandidateBases()).toContain(getManagedPythonExecutable());
   });
 
-  test('keeps the native macOS Close Window role for Command+W', () => {
-    const electronMain = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
-    expect(electronMain).toMatch(/role:\s*['"]close['"]/);
+  test('embeds only the static client and has no sidecar', () => {
+    const config = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+    expect(config.build.frontendDist).toBe('../dist-web');
+    expect(config.bundle.resources).toBeUndefined();
+    const main = fs.readFileSync('src-tauri/src/main.rs', 'utf8');
+    expect(main).not.toMatch(/node\.exe|TcpListener|LocalServer|start_server/);
   });
 
   test('keeps the primary navigation in library, sources, knowledge, studio, research order', () => {
@@ -37,12 +40,12 @@ describe('cross-platform runtime policy', () => {
     expect(header.indexOf("id: 'studio'")).toBeLessThan(header.indexOf("id: 'research'"));
   });
 
-  test('exposes only the native directory picker through the Electron preload', () => {
-    const electronMain = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
-    const preload = fs.readFileSync(path.join(process.cwd(), 'electron', 'preload.cjs'), 'utf8');
-    expect(electronMain).toContain("preload: path.join(__dirname, 'preload.cjs')");
-    expect(preload).toContain("ipcRenderer.invoke('pagedock:select-directory')");
-    expect(preload).not.toMatch(/readFile|writeFile|shell|spawn/);
+  test('restricts native IPC to bundled windows', () => {
+    const main = fs.readFileSync('src-tauri/src/main.rs', 'utf8');
+    const transport = fs.readFileSync('src-tauri/src/transport.rs', 'utf8');
+    expect(main).toContain('allow-native-request');
+    expect(main).not.toContain('.remote(');
+    expect(transport).toContain('http://tauri.localhost');
   });
 
 });

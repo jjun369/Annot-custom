@@ -1,5 +1,9 @@
 # Changelog
 
+## Native Preview
+
+Windows Native Preview packages static React and Rust IPC without a Node server or Electron. Preview data and installer are separate from 0.11.0.
+
 ## 0.11.0 — 노트와 편집 복구
 
 - 노트에서 메모, 정리, 작성 중인 글을 찾습니다. 메모 본문을 직접 편집하고 Markdown 미리보기와 저장 이력을 확인할 수 있습니다.

@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { Link } from '@/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, BookOpenText, CircleHelp, MessageSquare, MoreHorizontal, Search, Settings, Table2, Telescope } from 'lucide-react';
 

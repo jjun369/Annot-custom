@@ -1,7 +1,7 @@
 'use client';
 
 import { LoaderCircle, Search, Sparkles, ExternalLink, X } from 'lucide-react';
-import Link from 'next/link';
+import { Link } from '@/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { InfoHint } from '@/components/common/InfoHint';

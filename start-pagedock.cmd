@@ -9,12 +9,8 @@ if not exist node_modules (
   if errorlevel 1 goto :error
 )
 
-echo [PageDock] Building the web application...
-call npm.cmd run build
-if errorlevel 1 goto :error
-
-echo [PageDock] Starting at http://localhost:3000
-call npm.cmd run start
+echo [PageDock] Starting the Tauri desktop application...
+call npm.cmd run dev:desktop
 goto :eof
 
 :error

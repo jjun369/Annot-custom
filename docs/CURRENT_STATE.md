@@ -1,5 +1,9 @@
 # Current state
 
+## Native Preview
+
+The Windows Native Preview embeds Vite-built React pages and uses local-only Tauri IPC. It uses an independent app ID and Documents/PageDock Native Preview. Earlier server routes remain as compatibility references and tests only. Native coverage is incomplete. Use a copy of existing data for evaluation.
+
 ## 0.11.0 — 노트와 편집 복구
 
 기기별 임시 보관과 세션별 이력을 사용합니다. 0.10.4 범위의 초안 출처 분리, 중복 수입 보호와 변경안 승인 시 근거 재확인을 포함합니다. 구버전으로 전환할 때는 수정본을 백업하고 별도 폴더에서 비교하세요.
@@ -142,7 +146,7 @@ Mobile Knowledge final verification (2026-09-08): docs check, ESLint, TypeScript
 
 - Mobile Knowledge follow-up (2026-09-08): Settings supports explicit standalone topic/note selections and knowledge-only mobile PDFs. Selected content remains distinct from portable recovery backups; no schema or backup-format change. Synthetic five-page phone-width PDF visual QA passed (Korean, full final marker, no unselected-note leakage). Browser Settings interaction and real-phone offline behaviour remain unverified; the browser QA connection did not complete. The existing installer was not refreshed.
 
-- App version: 0.11.0
+- App version: 0.12.0
 - Status: PageDock 0.10.0 includes the local Library Evidence comparison and Studio citation review follow-up described above.
 - Codex transport: standalone CLI remains preferred; OpenCodex desktop-app installations with a protected internal binary fall back to the existing ChatGPT OAuth account transport. Settings validation uses the authenticated model catalog without consuming a Codex turn, and account fallback chat reuses only the latest bounded persisted conversation messages.
 - Release baseline: PageDock 0.10.0 is an unsigned local Windows build.

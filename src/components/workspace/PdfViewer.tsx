@@ -1,5 +1,7 @@
 'use client';
 
+import { buildPdfEvidenceBriefMarkdown, buildPdfHighlightsMarkdown } from '@/lib/pdf-markdown';
+
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useWorkspace } from '@/lib/workspace-store';
 import { ChatSourceContext, Highlight, HighlightRect, HighlightStudyKind, HighlightWorkKind, ReadingPosition, Session, StudyCardKind, VisualRegion, VisualRegionKind } from '@/types';
@@ -1331,15 +1333,8 @@ export function PdfViewer() {
     setExportLoading(true);
 
     try {
-      const format = kind === 'evidence-brief' ? 'evidence-brief' : 'markdown';
-      const res = await fetch(`/api/workspace/export?path=${encodeURIComponent(activePdfPath)}&format=${format}`, { cache: 'no-store' });
-      const text = await res.text();
-
-      if (!res.ok) {
-        throw new Error(text || 'Markdown 미리보기를 준비하지 못했습니다.');
-      }
-
-      setExportMarkdown(text);
+      const render = kind === 'evidence-brief' ? buildPdfEvidenceBriefMarkdown : buildPdfHighlightsMarkdown;
+      setExportMarkdown(render(activePdfPath, highlights));
     } catch (error) {
       console.warn('Failed to prepare PDF annotation markdown preview.', error);
       setExportMarkdown(`오류: ${PDF_EXPORT_PREVIEW_FAILED}`);

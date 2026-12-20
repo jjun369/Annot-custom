@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/navigation';
 import { updateRecordTrash } from './RecordTrash';
 
 export function NoteRecordActions({ id, onTrash, onFinish, topics }: {

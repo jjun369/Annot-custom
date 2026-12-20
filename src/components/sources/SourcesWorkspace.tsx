@@ -1,7 +1,7 @@
 'use client';
 
 import { ExternalLink, FilePlus2, FolderOpen, Link2, LoaderCircle, Pencil, Plus, Search, X } from 'lucide-react';
-import Link from 'next/link';
+import { Link } from '@/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppHeader } from '@/components/layout/AppHeader';

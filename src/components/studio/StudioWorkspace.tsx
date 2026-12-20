@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDownToLine, BookOpen, ChevronDown, ChevronRight, CircleHelp, Eye, LoaderCircle, Plus, Search, Undo2, X } from 'lucide-react';
-import Link from 'next/link';
+import { Link } from '@/navigation';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';

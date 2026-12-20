@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import Image from 'next/image';
+import { useRouter } from '@/navigation';
+import { Image } from '@/navigation';
 import { AlertTriangle, ArrowDown, Check, Clock3, FilePlus2, FileText, History, Loader2, Pin, Plus, Search, X } from 'lucide-react';
 import { MemoTools } from './MemoTools';
 import { AppHeader } from '@/components/layout/AppHeader';

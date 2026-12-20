@@ -27,19 +27,6 @@ jobs:
       - name: Set up the Windows Rust toolchain
         run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
 
-      - name: Prepare the bundled Node.js runtime
-        run: |
-          $version = node -p 'process.version'
-          $name = "node-$version-win-x64"
-          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
-          $base = "https://nodejs.org/dist/$version"
-          Invoke-WebRequest "$base/$name.zip" -OutFile $archive
-          $list = (Invoke-WebRequest "$base/SHASUMS256.txt").Content -split '\r?\n'
-          $expected = $list | Where-Object { $_ -match "^[a-f0-9]{64}\s+$([regex]::Escape("$name.zip"))$" } | ForEach-Object { ($_ -split '\s+')[0] }
-          if (!$expected -or (Get-FileHash -LiteralPath $archive).Hash -ne $expected) { throw 'Node.js archive checksum mismatch.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
-          "PAGEDOCK_NODE_EXE=$(Join-Path $env:RUNNER_TEMP "$name/node.exe")" >> $env:GITHUB_ENV
-
       - name: Verify release versions
         run: |
           npm run docs:check

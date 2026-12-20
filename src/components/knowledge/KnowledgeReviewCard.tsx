@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Edit3, Loader2, Save, X } from 'lucide-react';
-import Image from 'next/image';
+import { Image } from '@/navigation';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';

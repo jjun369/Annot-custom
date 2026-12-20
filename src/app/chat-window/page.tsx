@@ -1,8 +1,8 @@
 'use client';
 
 import { Suspense, useCallback, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { Link } from '@/navigation';
+import { useSearchParams } from '@/navigation';
 
 import { ChatPanel } from '@/components/workspace/ChatPanel';
 import { WorkspaceContext, WorkspaceState } from '@/lib/workspace-store';

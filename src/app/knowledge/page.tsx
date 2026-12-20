@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
+import { Image } from '@/navigation';
 import {
   AlertTriangle,
   BookOpenText,
@@ -20,7 +20,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/navigation';
 
 import { KnowledgeConflictCard } from '@/components/knowledge/KnowledgeConflictCard';
 import { KnowledgeFolderCard } from '@/components/knowledge/KnowledgeFolderCard';

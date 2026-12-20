@@ -1,5 +1,19 @@
 # PageDock
 
+## Windows Native Preview 0.12.0
+
+The standalone test installer embeds React and Rust. Node.js is a build dependency only. Run npm ci and npm run build:desktop with a Windows x64 Rust toolchain and WebView2. This preview has incomplete feature coverage and a separate installer identity.
+
+[지원 범위와 확인한 동작](docs/NATIVE_PREVIEW_KO.md)
+
+### 기존 보관함을 복사해 시험하는 방법
+
+1. 기존 앱의 설정에서 보관함 위치를 확인하고, 전체 백업을 별도 위치에 보관하세요. 두 앱을 모두 종료하세요.
+2. Windows 문서 폴더 아래에 빈 **PageDock Native Preview** 폴더를 만드세요. 이미 자료가 있다면 병합하거나 덮어쓰지 마세요.
+3. 기존 보관함 폴더 안의 PDF, 하위 폴더, 숨겨진 `.annot` 폴더를 포함한 모든 항목을 새 폴더 **안으로 복사**하세요. 원본을 이동하거나 바로가기, 연결 폴더를 사용하지 마세요. 개인 계정의 인증 파일은 복사하지 마세요.
+4. Native Preview를 실행하고 복사한 문서와 노트가 보이는지 확인하세요. 이전 버전으로 돌아가려면 미리보기를 종료하고 기존 앱에서 원본 보관함을 여세요. 두 복사본 사이에 변경 사항이 자동 동기화되지 않습니다.
+
+
 ## 지원 환경
 
 PageDock은 **Windows 10/11 x64 전용**입니다. macOS와 Linux 빌드·테스트·배포는 지원하지 않습니다.

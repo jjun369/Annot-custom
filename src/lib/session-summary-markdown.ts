@@ -1,4 +1,4 @@
-import path from 'path';
+
 
 import { Session } from '@/types';
 
@@ -48,7 +48,7 @@ export function buildSessionSummaryMarkdown(session: Session): string {
 
 export function getSessionSummaryMarkdownFileName(session: Session): string {
   const baseName = session.pdfPath
-    ? path.basename(session.pdfPath).replace(/\.pdf$/i, '')
+    ? (session.pdfPath.split(/[\\/]/).pop() || '').replace(/\.pdf$/i, '')
     : (session.title || 'session');
 
   return `${baseName}.summary.md`;

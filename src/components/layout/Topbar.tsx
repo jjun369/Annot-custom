@@ -7,7 +7,7 @@ import { PaperMetadata, TreeNode } from '@/types';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { previousSearch } from '@/components/common/SearchReturn';
 import { LocalSearch } from '@/components/knowledge/LocalSearch';
-import Link from 'next/link';
+import { Link } from '@/navigation';
 
 interface SearchResult {
   pdf: TreeNode;

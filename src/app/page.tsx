@@ -1,6 +1,6 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+import { lazy } from 'react';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Session, TreeNode } from '@/types';
 import {
@@ -23,10 +23,7 @@ import { StudyCardDialog } from '@/components/workspace/StudyCardDialog';
 import { StudyReviewDialog } from '@/components/workspace/StudyReviewDialog';
 import { FilePlus } from 'lucide-react';
 
-const PdfViewer = dynamic(
-  () => import('@/components/workspace/PdfViewer').then((mod) => mod.PdfViewer),
-  { ssr: false },
-);
+const PdfViewer = lazy(() => import('@/components/workspace/PdfViewer').then(mod => ({default:mod.PdfViewer})));
 
 const DEFAULT_CHAT_PANEL_WIDTH = 320;
 const MIN_CHAT_PANEL_WIDTH = 320;

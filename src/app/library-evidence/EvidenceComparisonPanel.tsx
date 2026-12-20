@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { Link } from '@/navigation';
 import { COMPARISON_CELL_LABELS, MAX_COMPARISON_DOCUMENTS, MAX_COMPARISON_TOPICS, type EvidenceComparison } from '@/lib/evidence-comparison-types';
 
 const field = 'rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm';
