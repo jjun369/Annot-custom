@@ -1,8 +1,50 @@
 # Current state
 
+## 0.14.0 — 노트 폴더와 폴더 지도 (로컬 빌드)
+
+Native Preview의 `노트` 화면에서는 폴더를 여러 단계로 만들어 메모를 정리합니다. 상위 폴더에서 하위 메모를 모아 보거나, 폴더 지도로 갈래를 따라갈 수 있습니다. 새 노트나 파일을 저장할 때 위치를 정하고, 이미 저장한 메모는 본문을 편집하지 않고 옮길 수 있습니다. 기존 메모의 기본 위치는 미분류입니다.
+
+분류는 Knowledge v2 안에 선택 항목으로 저장합니다. 노트 폴더는 Windows 파일 경로 및 가져오기 폴더와 별개입니다. 저장 계약은 [데이터 모델](./DATA_MODEL.md#native-note-folders), 사용 예시는 [사용 설명서](./KNOWLEDGE_USER_GUIDE_KO.md)에 있습니다. 0.13.0 설치 파일에는 이 변경이 없습니다. 0.14.0은 로컬 빌드 버전이며 공개 배포판으로 간주하지 않습니다.
+
+임시 데이터로 Rust 폴더·백업 테스트 12개와 관련 Vitest 14개를 통과했습니다. ESLint, TypeScript, 문서 검사도 통과했습니다. Edge에서 테스트용 API에 연결한 Vite 노트 화면을 1280×720으로 열어 하위 폴더 생성, 빈 노트에서 폴더 선택, 저장과 다시 열기, 두 번 클릭 편집, 폴더 지도 탐색, 개별·일괄 이동 및 삭제 취소를 확인했습니다. 실제 보관함과 설치된 앱은 사용하지 않았습니다.
+
+Windows x64용 NSIS 설치 파일 `dist-tauri/PageDock-Native-Preview-0.14.0-x64-Setup.exe`를 생성했습니다. 크기는 7,226,425바이트이며 SHA-256은 `1ed2d1d167bc5c5f543ad2285c2bc0002714dcebddc12b255f754074e0a6172e`입니다. 설치 파일과 앱 실행 파일의 버전은 모두 0.14.0입니다. 기존 Native Preview의 앱 식별자를 유지합니다. 코드 서명과 실제 설치, 공개 배포는 진행하지 않았습니다.
+
+## 0.13.0 — PDF 대화 팝아웃과 이어진 질문
+
+Reader can move the current PDF conversation into a separate Tauri/WebView2 window. Rust resolves nested Library session paths locally, checks PDF/document and follow-up parent references, and assigns one composer owner. Draft and selected-source context move through transfer-ID-scoped process memory; returning and closing the popup restore the Reader's draft. Follow-up branches load their saved quote, messages and draft from the same PDF session, support nested branches and do not merge into top-level chat history. Independent SideChat remains on its own `sidechat` session and now exposes the same inline answer-selection and memo-preview actions.
+
+TypeScript, ESLint, Rust formatting, documentation checks and the Windows MSVC Rust suite passed (25 tests). The packaged WebView2 smoke passed with an isolated synthetic Library: SideChat stayed independent, selected PDF text moved into the PDF popup and returned to the Reader with composer ownership restored. No AI turn was sent. This smoke covers the root PDF composer; branch popout was not exercised in the packaged smoke. The x64 NSIS installer is at `dist-tauri/PageDock-Native-Preview-0.13.0-x64-Setup.exe` (7,214,283 bytes); SHA-256: `94dcf81051fcab0169690c74d4017d6db5f0bd6cf8acb8a1387938bef9741d50`.
+
+## 0.12.4 — Native Preview PDF 원문 읽기
+
+Reader defaults to general questions. Choose current PDF or current page reading to authorize Codex to read the registered document text for that scope. The choice resets when the active document changes. Selection questions send the selected text only. SideChat requires a separate checkbox to read a linked PDF.
+
+Native PDF access checks the registered document identity and hash. Bounded text tools support page reading and document search; page scope cannot read other pages. A bounded excerpt fallback is available if tools cannot start. Image only pages and visual content are not supported. Model catalogs distinguish account confirmed entries from desktop cache entries that remain unavailable until confirmed.
+
 ## Native Preview
 
+0.14.0 adds hierarchical memo folders, folder-map navigation, and destination selection when creating or moving notes. The local installer details are recorded above. The 0.13.0 installer predates these features.
+
 The Windows Native Preview embeds Vite-built React pages and uses local-only Tauri IPC. It uses an independent app ID and Documents/PageDock Native Preview. Earlier server routes remain as compatibility references and tests only. Native coverage is incomplete. Use a copy of existing data for evaluation.
+
+TypeScript, ESLint, documentation checks and the Windows release Rust suite passed (25 tests). The x64 NSIS installer is at dist-tauri/PageDock-Native-Preview-0.12.4-x64-Setup.exe; SHA-256: d98cb9c56715439403c69c18bd55dd45c0766fcf77aad1fb6a62271c5ecf31d8. No live Codex request or installed app smoke was performed.
+
+## 0.12.3 — Native Preview Codex 모델과 추론 수준
+
+PDF chat and SideChat refresh the account Codex catalog for each turn. `/api/models` returns each model's supported reasoning levels and default. `auto` keeps the account recommendation order and resolves the selected model's catalog default; a removed manual model or unsupported saved effort returns an explicit reselection response. Codex receives the resolved effort in its Responses payload when available.
+
+Each assistant message stores requested model and effort separately from the resolved response model and effort. `modelSource` and `reasoningEffortSource` show whether each value came from the completed Codex response or from the resolved request; `auto` is never stored as an actual value. The Windows MSVC Rust suite passed (19 tests), focused frontend and annotation tests passed (48 tests across 10 files after an isolated retry of one timeout), TypeScript and documentation checks passed, and `npm run build:tauri` produced the x64 NSIS installer at `dist-tauri/PageDock-Native-Preview-0.12.3-x64-Setup.exe`. Its SHA-256 is `ffda685593f845bd7bcb1bc4b2e902e2a24a17923e4ac81751bfae1db845abe4`. No 0.12.3 installer runtime smoke or real Codex request was performed.
+
+## 0.12.2 — Native Preview PDF 사이드채팅 연결
+
+The Reader's selected-text action opens the independent SideChat WebView2 window and hands over the bounded selection with its stable document ID, page, rectangles, and relative PDF path hint. It remains a local draft until the user explicitly sends a question. `scripts/smoke-native-sidechat.mjs` launches a packaged app with a synthetic PDF and isolated temporary Library, profile, and WebView2 data. The Windows WebView2 smoke passed: the Topbar opened a source-free SideChat, then two Reader selection-menu actions delivered exact synthetic handoffs into that same loaded popup. It did not submit an AI request. The report and installer checksum are in `dist-tauri`.
+
+## 0.12.1 — Native Preview 복구 백업과 Knowledge Markdown
+
+Native manual backup is portable v3: a SQLite `VACUUM INTO` snapshot plus Library files and original PDFs, with manifest file hashes and pre-publication inspection. Save and restore use Rust file IO and native file dialogs. Restore checks v1/v2 archives and merges them into the active Library; v3 restores into a user-selected empty folder distinct from the active Library. After success, Settings stores the new path and instructs the user to close and restart PageDock. The old Library remains untouched. Automatic backup remains v2 and excludes PDFs.
+
+Knowledge can preview and save one Markdown export from selected notes, with tag/topic filters, sensitive/confidential tag exclusion, latest editable text, and a preview hash recheck at save time. The user sees a manual review reminder before uploading the Markdown elsewhere. Native Settings hides the unsupported mobile and NAS backup panels.
 
 ## 0.11.0 — 노트와 편집 복구
 
@@ -146,7 +188,7 @@ Mobile Knowledge final verification (2026-09-08): docs check, ESLint, TypeScript
 
 - Mobile Knowledge follow-up (2026-09-08): Settings supports explicit standalone topic/note selections and knowledge-only mobile PDFs. Selected content remains distinct from portable recovery backups; no schema or backup-format change. Synthetic five-page phone-width PDF visual QA passed (Korean, full final marker, no unselected-note leakage). Browser Settings interaction and real-phone offline behaviour remain unverified; the browser QA connection did not complete. The existing installer was not refreshed.
 
-- App version: 0.12.0
+- App version: 0.14.0
 - Status: PageDock 0.10.0 includes the local Library Evidence comparison and Studio citation review follow-up described above.
 - Codex transport: standalone CLI remains preferred; OpenCodex desktop-app installations with a protected internal binary fall back to the existing ChatGPT OAuth account transport. Settings validation uses the authenticated model catalog without consuming a Codex turn, and account fallback chat reuses only the latest bounded persisted conversation messages.
 - Release baseline: PageDock 0.10.0 is an unsigned local Windows build.

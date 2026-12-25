@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.14.0 — 노트 폴더와 폴더 지도 (로컬 빌드)
+
+- 상위·하위 폴더를 만들고 폴더 지도에서 원하는 갈래로 이동할 수 있습니다. 상위 폴더를 선택하면 하위 폴더의 메모도 함께 보입니다.
+- 선택한 폴더에 새 노트를 쓰거나 텍스트·Markdown 파일을 가져올 수 있습니다. 기존 메모는 미분류에서 찾아 한 번에 여러 개를 옮길 수 있습니다.
+- 대화 답변과 지식 노트, 자료함, 글쓰기에서도 새 메모를 저장할 폴더를 선택할 수 있습니다. 노트 화면의 도움말에 폴더 사용법을 추가했습니다.
+- 폴더를 지우면 안에 있던 메모와 하위 폴더는 한 단계 위로 이동합니다. 폴더 변경은 메모 본문과 편집 이력에 영향을 주지 않습니다.
+
+Windows x64용 로컬 설치 파일은 `dist-tauri/PageDock-Native-Preview-0.14.0-x64-Setup.exe`입니다. 크기와 SHA-256은 [빌드 기록](docs/CURRENT_STATE.md)에 있습니다. GitHub 공개 릴리스는 만들지 않았습니다.
+
+## 0.13.0 — PDF 대화 창 이동과 이어진 질문
+
+- Reader의 PDF 대화를 전용 Tauri 창으로 옮기고 같은 세션에서 이어갈 수 있습니다. 이동 중에는 입력창 한 곳만 활성화되며, 초안과 선택 원문을 되돌릴 때 복구합니다. PDF 대화 창의 닫기 동작은 Reader로 돌려보냅니다.
+- PDF 답변과 독립 SideChat 답변에서 특정 구절이나 전체 답변을 인용한 이어진 질문을 만들 수 있습니다. 갈래 안에서 중첩 질문을 이어가며, 질문 기록은 부모 대화와 분리합니다.
+- 이어진 질문의 답변은 제목과 출처를 확인한 뒤 명시적으로 Knowledge 메모에 저장할 수 있습니다. PDF 팝아웃과 독립 SideChat의 세션은 계속 분리됩니다.
+
+## 0.12.4 — Native Preview PDF 원문 읽기
+
+- Reader에서 현재 PDF 또는 페이지 읽기를 직접 선택하면 Codex가 해당 범위의 텍스트를 도구로 읽고 페이지를 인용할 수 있습니다. 일반 질문은 기본값이며 선택 원문은 기존처럼 전달합니다.
+
+- SideChat은 연결된 PDF 읽기를 질문별로 허용합니다. 도구를 시작할 수 없을 때는 한도가 있는 페이지 발췌를 사용합니다.
+
+- 계정 모델 목록과 PC에만 기록된 모델을 구분합니다. PC에만 있는 모델은 계정 확인 전 선택할 수 없습니다.
+
+## 0.12.3 — Native Preview Codex 모델과 추론 수준
+
+- PDF 대화와 SideChat이 계정의 현재 Codex 모델 카탈로그를 새로 확인하고, 모델별 지원 추론 수준과 기본값을 사용합니다. 사라진 수동 모델이나 사용할 수 없게 된 추론 수준은 다시 선택하도록 안내합니다.
+- 답변마다 요청한 모델·추론 수준과 실제 응답 메타데이터를 따로 저장하며, 모델/추론 값이 응답에서 확인됐는지 선택값에서 해석됐는지 표시합니다. `auto`는 실제 응답 모델이나 추론 수준으로 저장하지 않습니다.
+
+## 0.12.2 — Native Preview PDF 사이드채팅 연결
+
+- Windows Native Preview에서 PDF 선택 문장을 사이드채팅으로 보낼 때 별도 WebView2 창이 열리고, 선택 원문·문서 ID·페이지·영역이 전송 전 초안으로 연결됩니다.
+- 사이드채팅 창 열기와 Reader handoff를 실제 WebView2에서 검증하는 격리 smoke helper를 추가했습니다. 합성 PDF와 임시 Library/profile을 사용하며 AI 요청은 보내지 않습니다.
+
+## 0.12.1 — Native Preview 백업과 Markdown 반출
+
+- 수동 전체 복구 ZIP은 portable v3로 저장합니다. `VACUUM INTO` SQLite 스냅샷과 Library 파일, 원본 PDF를 포함하고, ZIP 항목별 크기·SHA-256을 검증합니다. v3는 선택한 새 빈 폴더에 복원하며, 기존 Library는 유지됩니다. 복원 경로를 저장한 뒤 앱을 다시 시작해 전환합니다.
+- 자동 백업은 PDF 없는 v2를 유지하며, v1/v2 가져오기는 현재 Library에 병합합니다. native file dialog와 Rust 파일 IO를 사용해 전체 ZIP을 WebView 메모리로 보내지 않습니다.
+- Knowledge에서 선택한 메모를 민감 태그 제외와 Markdown 미리보기 검토를 거쳐 하나의 `.md` 파일로 내보낼 수 있습니다. 저장 직전에 메모 변경을 다시 확인합니다.
+- Native Preview 설정에서 아직 지원하지 않는 모바일 사본과 NAS 보호 사본 UI를 숨깁니다.
+
 ## Native Preview
 
 Windows Native Preview packages static React and Rust IPC without a Node server or Electron. Preview data and installer are separate from 0.11.0.

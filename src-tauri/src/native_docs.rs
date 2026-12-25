@@ -4,7 +4,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
 };
 use uuid::Uuid;
 
@@ -14,7 +13,7 @@ mod services;
 mod sessions;
 mod workspace;
 
-static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static WRITE_LOCK: &std::sync::Mutex<()> = &crate::LIBRARY_LOCK;
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -90,6 +89,64 @@ fn body(r: &Request) -> Result<Value> {
 }
 fn unsupported() -> Reply {
     Reply::error(501, "이 기능은 현재 네이티브 환경에서 사용할 수 없습니다.")
+}
+pub fn export_full_snapshot_file(root: &Path, destination: &Path) -> Result<Value> {
+    let _guard = WRITE_LOCK.lock().map_err(err)?;
+    services::export_backup_file(root, destination, true)
+}
+pub fn inspect_backup_file(source: &Path) -> Result<Value> {
+    services::inspect_backup_file(source)
+}
+pub fn import_backup_file(
+    root: &Path,
+    source: &Path,
+    confirmed: bool,
+    version: u64,
+    digest: &str,
+) -> Result<Value> {
+    if !matches!(version, 1 | 2) {
+        return Err("기존 백업 버전을 확인해 주세요.".into());
+    }
+    let _guard = WRITE_LOCK.lock().map_err(err)?;
+    services::import_backup_file(root, source, confirmed, version, digest)
+}
+fn normalized_path_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase()
+}
+fn paths_overlap(left: &Path, right: &Path) -> bool {
+    let left = normalized_path_key(left);
+    let right = normalized_path_key(right);
+    left == right
+        || left.starts_with(&format!("{right}/"))
+        || right.starts_with(&format!("{left}/"))
+}
+pub fn restore_full_snapshot_file(
+    target: &Path,
+    source: &Path,
+    active_root: &Path,
+    confirmed: bool,
+    digest: &str,
+) -> Result<Value> {
+    if !confirmed {
+        return Err("전체 복구를 확인해 주세요.".into());
+    }
+    let _guard = WRITE_LOCK.lock().map_err(err)?;
+    let metadata = fs::symlink_metadata(target).map_err(err)?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err("복원 폴더는 일반적인 로컬 폴더여야 합니다.".into());
+    }
+    let target = target.canonicalize().map_err(err)?;
+    let active = active_root.canonicalize().map_err(err)?;
+    if paths_overlap(&target, &active) {
+        return Err("현재 Library와 겹치지 않는 별도 빈 폴더를 선택해 주세요.".into());
+    }
+    if fs::read_dir(&target).map_err(err)?.next().is_some() {
+        return Err("v3 전체 복원 대상 폴더는 비어 있어야 합니다.".into());
+    }
+    services::import_backup_file(&target, source, true, 3, digest)
 }
 pub fn handle(req: &Request) -> Result<Reply> {
     if req.path == "/api/chat" {

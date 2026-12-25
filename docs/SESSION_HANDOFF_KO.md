@@ -20,9 +20,9 @@
 | 원본 프로젝트 | Apache-2.0 Annot를 기반으로 한 파생 작업. `LICENSE`, `NOTICE` 유지 |
 | 소스 저장소 | [jjun369/Annot-custom](https://github.com/jjun369/Annot-custom), 기본 작업 브랜치 `main` |
 | 공개 설치 파일 저장소 | [jjun369/PageDock-Releases](https://github.com/jjun369/PageDock-Releases) |
-| 앱 버전 | `package.json`의 0.9.5. 이번 백업은 버전 변경이나 공개 배포가 아님 |
+| 앱 버전 | `package.json`의 0.14.0. Native Preview 로컬 빌드이며 공개 배포는 별도 |
 | 실행 환경 | Node.js 24 이상, npm, Windows x64 |
-| 데이터 형식 | Research SQLite schema 1, portable backup v2 및 v1 가져오기, Knowledge JSON format 2 및 v1 호환 읽기 |
+| 데이터 형식 | Research SQLite schema 1, 자동/레거시 portable backup v2 및 v1 가져오기, 전체 Library snapshot v3, Knowledge JSON format 2 및 v1 호환 읽기 |
 
 과거 개발 폴더 이름은 `Annot-custom`입니다. 새 PC에서는 어느 로컬 개발 폴더에 clone해도 됩니다. Git 명령은 반드시 이 저장소 안에서 실행합니다.
 
@@ -44,6 +44,10 @@ PDF 읽기 → 중요한 문장·이해 필요 표시 → 필요한 경우 그 �
 직접 메모의 기본값은 `일반 메모`이며 `생각·아이디어`, `직접 관찰·실험`, `자료에서 읽은 내용`, `전해 들은 내용`, `경험·노하우`를 선택할 수 있습니다. AI 답변은 전용 `AI 답변` 출처를 유지합니다. 같은 표시를 Knowledge, Library 기록 검색, Sources/Studio, 모바일 출력에서 공유합니다.
 
 `src/lib/knowledge-provenance.ts`가 공통 선택 항목과 표시 문구를 담당합니다. 기존 네 출처 ID는 그대로 읽고 세 수동 ID만 추가했습니다. Knowledge format 2와 기존 백업 형식을 유지하며 읽는 것만으로 과거 노트를 다시 쓰지 않습니다. 상세 계약은 [Knowledge 출처 기능](./features/KNOWLEDGE_PROVENANCE.md)과 [ADR 0017](./decisions/0017-provenance-gated-knowledge-promotion.md)을 따릅니다.
+
+Native Preview 0.12.1 adds full portable v3 backups with a `VACUUM INTO` SQLite snapshot and original PDFs, plus verified single-Markdown export for explicitly selected Knowledge notes. v3 restore targets a separate empty folder and saves that path for the next app launch; v1/v2 remain merge imports and automatic ZIPs remain v2.
+
+Native Preview 0.12.2 adds the independent PDF selection-to-SideChat WebView2 handoff. The selected source remains a local draft until the user sends the question. A packaged smoke helper checks initial popup launch and repeated handoff/focus with synthetic data.
 
 ## 코드 위치
 
@@ -80,7 +84,7 @@ PDF 읽기 → 중요한 문장·이해 필요 표시 → 필요한 경우 그 �
 - [2026-09-08 검수](./ux-review/2026-09-08-general-review.md): 앱 전체 재시작·포트 변경 후 미저장 사이드채팅 초안, 한글 조합 Enter 처리, 비교창의 미저장 이해 메모, 늦은 저장과 오래된 질문 스냅샷. 이 항목들은 검수 당시 관찰·추론이며 이번 백업에서 수정 완료로 처리하지 않았습니다.
 - 같은 검수의 작은 창·확대 배율·웹 조작부 높이 문제는 실제 Electron 화면에서 확인할 후보입니다.
 - 실행 중인 기본 AI 채팅의 종료·이동 시 서버/provider까지 이어지는 취소 계약은 미완료입니다.
-- Python 없는 ZIP 복원은 512MB 이하의 메모리 기반 fallback입니다. 더 큰 백업은 Python 도구가 필요합니다.
+- Native Preview v3 full restore and single-Markdown export were added in 0.12.1; see [CURRENT_STATE.md](./CURRENT_STATE.md) and [ADR 0034](./decisions/0034-full-library-snapshot-restore.md) for the format and restore boundary.
 - 설치 파일 코드 서명, 광범위한 Turbopack 파일 추적 경고 축소, 실제 사용자 공부 흐름 검증이 남아 있습니다.
 - [2026-09-07 검토](./ux-review/2026-09-07-second-ai-followup.md)의 제안은 이후 구현과 대조해야 합니다. 오래된 목록 전체를 새 미구현 작업으로 간주하지 않습니다.
 

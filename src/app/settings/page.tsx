@@ -126,9 +126,12 @@ export default function SettingsPage() {
   const [backupReplicaDraft, setBackupReplicaDraft] = useState('');
   const [backupReplicaBusy, setBackupReplicaBusy] = useState(false);
   const [backupReplicaMessage, setBackupReplicaMessage] = useState('');
+  const [isNativeDesktop, setIsNativeDesktop] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const nativeDesktop = Boolean(window.pageDockDesktop);
+    setIsNativeDesktop(nativeDesktop);
     const storedProvider = readStoredAIProvider();
     setSavedProvider(storedProvider);
     setCandidateProvider(storedProvider);
@@ -139,8 +142,10 @@ export default function SettingsPage() {
       setRootDraft(data.root || '');
     }).catch(() => undefined);
     void loadTrash();
-    void loadMobileBridge();
-    void loadBackupReplica();
+    if (!nativeDesktop) {
+      void loadMobileBridge();
+      void loadBackupReplica();
+    }
   }, []);
 
   useEffect(() => {
@@ -524,6 +529,12 @@ export default function SettingsPage() {
   };
 
   const importBackup = async (file: File) => {
+    const approved = await confirm({
+      title: '복구 ZIP 가져오기',
+      message: `'${file.name}'의 확인된 파일을 현재 Library에 병합합니다. 같은 파일은 건너뛰고, 경로가 충돌하는 파일은 새 이름으로 보관합니다. 계속할까요?`,
+      confirmLabel: '병합 복원',
+    });
+    if (!approved) return;
     setBackupBusy(true);
     setBackupMessage('');
     try {
@@ -538,6 +549,73 @@ export default function SettingsPage() {
       setBackupMessage(`${data.imported}개 파일을 가져왔습니다. 이름 충돌 ${data.renamed}개는 둘 다 보관했습니다.${skippedDetail}`);
     } catch (error) {
       setBackupMessage(error instanceof Error ? error.message : '백업을 가져오지 못했습니다.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const exportManualBackup = async () => {
+    const exportZip = window.pageDockDesktop?.exportBackupZip;
+    if (!exportZip) return;
+    setBackupBusy(true);
+    setBackupMessage('');
+    try {
+      const receipt = await exportZip();
+      if (!receipt) return;
+      setBackupMessage(`전체 복구 ZIP을 저장했습니다: ${receipt.fileName} · ${(receipt.size / 1024 / 1024).toFixed(1)}MB · 원본 PDF 포함 · SHA-256 ${receipt.sha256}`);
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : '전체 복구 ZIP을 저장하지 못했습니다.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreNativeBackup = async () => {
+    const desktop = window.pageDockDesktop;
+    if (!desktop?.inspectBackupZip || !desktop.restoreLegacyBackup || !desktop.restoreSnapshotBackup) {
+      importInputRef.current?.click();
+      return;
+    }
+    setBackupBusy(true);
+    setBackupMessage('');
+    try {
+      const archive = await desktop.inspectBackupZip();
+      if (!archive) return;
+      const snapshot = archive.formatVersion === 3;
+      let targetPath: string | null = null;
+      if (snapshot) {
+        targetPath = await desktop.selectDirectory();
+        if (!targetPath) return;
+      }
+      const approved = await confirm({
+        title: snapshot ? '전체 Library 복원' : '기존 복구 ZIP 병합',
+        message: snapshot
+          ? `'${archive.fileName}'은 원본 PDF를 포함한 전체 백업입니다. 검증 후 기존 Library와 분리된 빈 폴더에 복원합니다. 현재 Library 폴더는 보존됩니다.\n\n복원 위치: ${targetPath}\n파일 ${archive.fileCount}개 · 약 ${(archive.totalBytes / 1024 / 1024).toFixed(1)}MB\n\n복원 완료 후 새 경로를 다음 실행에 사용할 Library로 저장합니다. 지금 열려 있는 창은 종료 후 다시 실행해야 새 Library를 사용합니다. 계속할까요?`
+          : `'${archive.fileName}'은 portable 백업 v${archive.formatVersion}입니다. 확인된 파일을 현재 Library에 병합합니다. 이름이 충돌하는 파일은 둘 다 보관합니다.\n\n파일 ${archive.fileCount}개 · PDF 포함: ${archive.includesPdfs ? '예' : '아니요'}\n\n계속할까요?`,
+        confirmLabel: snapshot ? '새 Library에 복원' : '병합 복원',
+        destructive: snapshot,
+      });
+      if (!approved) return;
+      if (snapshot) {
+        const result = await desktop.restoreSnapshotBackup(archive.selectionId, targetPath!, true);
+        const rootResponse = await fetch('/api/library/info', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ root: targetPath }),
+        });
+        const rootData = await rootResponse.json();
+        setRootDraft(targetPath!);
+        if (!rootResponse.ok || rootData?.error) {
+          setBackupMessage(`전체 복구를 완료했습니다: ${String(result.restoredTo || targetPath)}. 현재 Library 경로 저장은 실패했습니다. 위 경로를 확인하고 '경로 저장'을 누른 뒤 앱을 다시 시작해 주세요.`);
+          return;
+        }
+        setBackupMessage(`전체 Library를 복원하고 새 Library 경로를 저장했습니다: ${String(result.restoredTo || targetPath)}. 복원된 자료를 열려면 PageDock을 다시 시작해 주세요.`);
+      } else {
+        const result = await desktop.restoreLegacyBackup(archive.selectionId, true);
+        setBackupMessage(`${Number(result.imported || 0)}개 파일을 가져왔습니다. 이름 충돌 ${Number(result.renamed || 0)}개는 둘 다 보관했습니다. 건너뜀 ${Number(result.skipped || 0)}개.`);
+      }
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : '복구 ZIP을 가져오지 못했습니다.');
     } finally {
       setBackupBusy(false);
     }
@@ -854,10 +932,13 @@ export default function SettingsPage() {
               <p className="mt-2 text-xs text-on-surface-variant">
                 {libraryInfo?.oneDriveLikely
                   ? 'OneDrive 경로를 사용 중입니다. 공부 중인 Library를 동기화하면 충돌·부분 저장 위험이 있습니다. 가능하면 로컬 폴더로 옮기고, 아래의 별도 보호 사본을 사용해 주세요.'
-                  : 'PageDock Library는 이 PC의 로컬 폴더에 두세요. NAS·클라우드에는 아래의 별도 보호 사본이나 읽기 전용 모바일 사본만 만듭니다.'}
+                  : isNativeDesktop
+                    ? 'PageDock Library는 이 PC의 로컬 폴더에 둡니다. v3 전체 복원은 비어 있는 별도 폴더에 준비하며, 복원 후 이 경로를 저장하고 앱을 다시 시작해 새 Library를 엽니다.'
+                    : 'PageDock Library는 이 PC의 로컬 폴더에 두세요. NAS·클라우드에는 아래의 별도 보호 사본이나 읽기 전용 모바일 사본만 만듭니다.'}
               </p>
             </div>
-            <div className="mt-5 rounded-xl border border-outline-variant/25 bg-surface-container-low p-4">
+            {!isNativeDesktop && <>
+          <div className="mt-5 rounded-xl border border-outline-variant/25 bg-surface-container-low p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="inline-flex items-center gap-1.5 text-sm font-medium text-on-surface"><Smartphone size={15} /> 휴대폰에서 읽기</p>
@@ -1014,7 +1095,7 @@ export default function SettingsPage() {
                           ? '자동 보호 사본이 준비되었습니다. 다음 로컬 자동 백업 뒤에 NAS 폴더로 복사합니다.'
                           : '보호 사본 폴더가 준비되었습니다. 필요할 때 지금 보호 사본 만들기를 사용하세요.'}
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void createBackupReplicaNow()}
@@ -1027,21 +1108,29 @@ export default function SettingsPage() {
                 </div>
                 {backupReplicaMessage && <p className="mt-3 rounded-lg bg-surface-container px-3 py-2 text-xs text-on-surface">{backupReplicaMessage}</p>}
               </div>
+              </div>
+            </>}
               <div className="mt-3 flex flex-wrap gap-2">
               <a
                 href="/api/library/backup?includePdfs=true"
+                onClick={(event) => {
+                  if (window.pageDockDesktop?.exportBackupZip) {
+                    event.preventDefault();
+                    void exportManualBackup();
+                  }
+                }}
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary"
               >
-                <Download size={14} /> 복구 ZIP 내보내기
+                <Download size={14} /> 전체 복구 ZIP 내보내기
               </a>
-              <button
+              {!isNativeDesktop && <button
                 type="button"
                 onClick={() => void createManualBridgeBackup()}
                 disabled={bridgeBusy || !mobileBridge?.bridgeRoot}
                 className="inline-flex items-center gap-2 rounded-lg bg-surface-container px-3 py-2 text-xs font-semibold text-on-surface disabled:opacity-50"
               >
                 <Download size={14} /> 연결 폴더에 수동 복구 백업
-              </button>
+              </button>}
               <button
                 onClick={() => void createAutomaticBackup()}
                 disabled={backupBusy}
@@ -1051,7 +1140,10 @@ export default function SettingsPage() {
                 지금 자동 백업 만들기
               </button>
               <button
-                onClick={() => importInputRef.current?.click()}
+                onClick={() => {
+                  if (window.pageDockDesktop?.inspectBackupZip) void restoreNativeBackup();
+                  else importInputRef.current?.click();
+                }}
                 disabled={backupBusy}
                 className="inline-flex items-center gap-2 rounded-lg bg-surface-container px-3 py-2 text-xs font-semibold text-on-surface disabled:opacity-50"
               >
@@ -1069,8 +1161,7 @@ export default function SettingsPage() {
                 }}
               />
               </div>
-            </div>
-            <p className="text-[11px] text-outline">Windows의 자동 백업은 PDF를 제외한 연구 데이터 최근 {libraryInfo?.backupRetention || 3}개를 유지합니다. 휴대폰 연결 폴더를 쓴다면 그 폴더의 자동 ZIP도 최근 3개를 따로 유지합니다. NAS 보호 사본을 쓴다면 그 폴더는 최근 14개를 따로 유지합니다. 수동 전체 ZIP은 자동으로 지우지 않으며 PDF가 포함되고, 로그인 토큰은 포함하지 않습니다.</p>
+            <p className="text-[11px] text-outline">Windows 자동 ZIP은 PDF 원본을 제외한 v2 복구 자료 최근 {libraryInfo?.backupRetention || 3}개를 유지합니다. 전체 복구 ZIP은 SQLite 정적 스냅샷과 원본 PDF를 포함하는 v3입니다. v3 복원은 현재 Library를 보존하고 새 빈 폴더에 수행합니다. 복원한 폴더를 Library 경로로 저장한 뒤 앱을 완전히 종료하고 다시 실행해야 적용됩니다. 이전 v1/v2 ZIP은 현재 Library에 병합합니다. ZIP에는 로그인 토큰이 포함되지 않습니다.</p>
             {libraryInfo?.latestBackup && (
               <p className="text-[11px] text-on-surface-variant">
                 마지막 자동 백업: {new Date(libraryInfo.latestBackup.modifiedAt).toLocaleString('ko-KR')} · {(libraryInfo.latestBackup.size / 1024).toFixed(1)}KB

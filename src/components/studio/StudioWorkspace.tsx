@@ -20,6 +20,7 @@ import { buildStudioPrompt, findStudioEditSelection, shouldCloseStudioEscape } f
 import type { StudioDraft, StudioReference, StudioSource, StudioSourceKind } from '@/lib/sources-studio';
 import type { TreeNode } from '@/types';
 import { StudioCitationReview } from './StudioCitationReview';
+import { FolderDestination } from '@/components/notes/FolderDestination';
 
 type WorkspaceData = { drafts: StudioDraft[]; sources: StudioSource[]; warnings: string[] };
 type Proposal = {
@@ -179,6 +180,7 @@ export function StudioWorkspace() {
   const [proposalSelection, setProposalSelection] = useState<string>();
   const [markdownPreview, setMarkdownPreview] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [publishFolderId, setPublishFolderId] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState('');
   const [publishHref, setPublishHref] = useState('');
   const [unsavedNavigation, setUnsavedNavigation] = useState('');
@@ -552,7 +554,7 @@ export function StudioWorkspace() {
     }
     setBusy(true);
     try {
-      const response = await fetch('/api/sources-studio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish-draft', id: draftToPublish.id, expectedRevision: draftToPublish.revision }) });
+      const response = await fetch('/api/sources-studio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish-draft', id: draftToPublish.id, expectedRevision: draftToPublish.revision, folderId: publishFolderId }) });
       const body = await readJson(response);
       setPublishResult(body.captured ? '메모를 저장했습니다.' : '같은 내용이 있어 기존 메모를 연결했습니다.');
       setPublishHref(body.href as string);
@@ -620,7 +622,7 @@ export function StudioWorkspace() {
           {baseDraft && <button type="button" onClick={() => void trashDraft()} disabled={busy || loading} className="rounded-lg border border-outline-variant/25 px-2.5 py-2 text-xs font-semibold hover:bg-surface-container disabled:opacity-45">휴지통으로</button>}
           <button type="button" onClick={() => void saveDraft()} title={busy || loading ? '처리 중입니다.' : !baseDraft ? '초안을 먼저 열어 주세요.' : !dirty ? '저장할 변경 사항이 없습니다.' : '초안 저장'} disabled={busy || loading || !baseDraft || !dirty} className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-xs font-bold text-on-primary disabled:opacity-45"><ArrowDownToLine size={14} />{draftSaving ? '저장 중…' : '초안 저장'}</button>
           {undoContent !== null && <button type="button" onClick={undoProposal} className="flex h-9 items-center gap-1 rounded-lg border border-outline-variant/25 px-2.5 text-[10px] font-semibold"><Undo2 size={13} />적용 취소</button>}
-          <button type="button" onClick={() => setPublishOpen(true)} disabled={busy || loading || !baseDraft} className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-3 text-xs font-semibold text-on-surface-variant hover:bg-surface-container disabled:opacity-50" title="현재 본문을 별도 메모로 저장합니다."><BookOpen size={14} />메모로 저장</button>
+          <button type="button" onClick={() => { setPublishFolderId(null); setPublishOpen(true); }} disabled={busy || loading || !baseDraft} className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-outline-variant/25 px-3 text-xs font-semibold text-on-surface-variant hover:bg-surface-container disabled:opacity-50" title="현재 본문을 별도 메모로 저장합니다."><BookOpen size={14} />메모로 저장</button>
         </div>
       </div>
 
@@ -710,6 +712,7 @@ export function StudioWorkspace() {
     </ConfirmationDialog>}
     {publishOpen && <ConfirmationDialog title="메모로 저장" confirmLabel="메모로 저장" busy={busy} onCancel={() => setPublishOpen(false)} onConfirm={() => void publishToKnowledge()}>
       <p>「{title}」 본문을 메모로 저장합니다. 참고 자료는 접힌 출처 영역에 보관합니다. 같은 내용은 기존 메모를 엽니다.</p>
+      <div className="mt-3"><FolderDestination value={publishFolderId} onChange={setPublishFolderId} disabled={busy} /></div>
     </ConfirmationDialog>}
     {(unsavedNavigation || closeRequested) && <ConfirmationDialog title="저장되지 않은 변경" confirmLabel={closeRequested ? '저장 후 닫기' : '저장 후 이동'} onCancel={() => { setUnsavedNavigation(''); setCloseRequested(false); }} onConfirm={() => void leaveAfterUnsaved(true)}><p>현재 편집은 아직 라이브러리 초안에 저장되지 않았습니다.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void leaveAfterUnsaved(false)} className="rounded-lg border border-outline-variant/25 px-3 py-2 text-[10px] font-semibold text-on-surface-variant">이 장치 복구본 남기고 {closeRequested ? '닫기' : '이동'}</button><button type="button" onClick={() => { setUnsavedNavigation(''); setCloseRequested(false); }} className="rounded-lg px-3 py-2 text-[10px] font-semibold">계속 편집</button></div></ConfirmationDialog>}
   </div>;

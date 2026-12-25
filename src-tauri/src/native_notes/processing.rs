@@ -24,7 +24,7 @@ pub fn handle(req: &Request) -> Result<Reply, String> {
         let prefs = read(&path(root, "settings.json"), json!({}))?;
         let items = models
             .iter()
-            .map(|m| json!({"id":m["id"],"label":m["display_name"],"verified":true}))
+            .map(|m| json!({"id":m["id"],"label":m["display_name"],"verified":m["catalog_status"] != "unconfirmed"}))
             .collect::<Vec<_>>();
         return Ok(Reply::json(
             json!({"models":items,"selectedId":prefs["knowledgeModel"].as_str().unwrap_or("auto"),"recommendedId":models[0]["id"],"refreshedAt":now()}),
@@ -37,7 +37,7 @@ pub fn handle(req: &Request) -> Result<Reply, String> {
     let choice = b["model"].as_str().unwrap_or("auto");
     let Some(model) = models
         .iter()
-        .find(|m| choice == "auto" || m["id"] == choice)
+        .find(|m| m["catalog_status"] != "unconfirmed" && (choice == "auto" || m["id"] == choice))
     else {
         return Ok(Reply::error(
             409,

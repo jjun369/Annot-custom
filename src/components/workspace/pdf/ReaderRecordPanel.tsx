@@ -45,6 +45,8 @@ export interface ReaderRecordPanelProps {
   onNavigateVisualRegion?: (region: VisualRegion) => void;
   onEditVisualRegion?: (region: VisualRegion) => void;
   onDeleteVisualRegion?: (region: VisualRegion) => void;
+  onDeleteVisualRegions?: (regions: VisualRegion[]) => void;
+  onDeleteHighlights?: (highlights: Highlight[]) => void;
 }
 
 function highlightKey(highlight: Highlight): string {
@@ -78,6 +80,9 @@ function RecordCard({
   onEdit,
   onToggleResolved,
   resolving,
+  deleteSelected,
+  onToggleDelete,
+  onDelete,
 }: {
   highlight: Highlight;
   selected: boolean;
@@ -86,6 +91,9 @@ function RecordCard({
   onEdit: () => void;
   onToggleResolved?: () => void;
   resolving?: boolean;
+  deleteSelected: boolean;
+  onToggleDelete: () => void;
+  onDelete: () => void;
 }) {
   const studyKind = inferStudyKind(highlight);
   const secondaryStatus = mode === 'learning' ? studyStatus(highlight) : workStatus(highlight);
@@ -142,6 +150,13 @@ function RecordCard({
         {resolving ? '저장 중…' : '이해 완료'}
       </button>
     )}
+    <div className="mt-1.5 flex items-center justify-between gap-2">
+      <label className="inline-flex items-center gap-1 text-[10px] text-on-surface-variant">
+        <input type="checkbox" checked={deleteSelected} onChange={onToggleDelete} aria-label={`p.${highlight.page} 기록 삭제 선택`} />
+        삭제 선택
+      </label>
+      <button type="button" onClick={onDelete} className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-error hover:bg-error-container/40">삭제</button>
+    </div>
     </div>
   );
 }
@@ -152,12 +167,16 @@ function VisualRegionCard({
   onNavigate,
   onEdit,
   onDelete,
+  deleteSelected,
+  onToggleDelete,
 }: {
   region: VisualRegion;
   selected: boolean;
   onNavigate: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  deleteSelected: boolean;
+  onToggleDelete: () => void;
 }) {
   const label = getVisualRegionKindLabel(region.kind);
   const accessibleLabel = region.memo
@@ -174,6 +193,10 @@ function VisualRegionCard({
         <p className="mt-1.5 text-[10px] font-semibold text-primary">p.{region.page} · 원문으로</p>
       </button>
       <div className="mt-1.5 flex items-center gap-1">
+        <label className="mr-auto inline-flex items-center gap-1 text-[10px] text-on-surface-variant">
+          <input type="checkbox" checked={deleteSelected} onChange={onToggleDelete} aria-label={`p.${region.page} 영역 기록 삭제 선택`} />
+          삭제 선택
+        </label>
         <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[10px] font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface" aria-label={`${accessibleLabel} 편집`}><Pencil size={10} aria-hidden="true" /> 편집</button>
         <button type="button" onClick={onDelete} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[10px] font-medium text-error hover:bg-error-container/40" aria-label={`${accessibleLabel} 삭제`}><Trash2 size={10} aria-hidden="true" /> 삭제</button>
       </div>
@@ -196,6 +219,8 @@ export function ReaderRecordPanel({
   onNavigateVisualRegion,
   onEditVisualRegion,
   onDeleteVisualRegion,
+  onDeleteVisualRegions,
+  onDeleteHighlights,
 }: ReaderRecordPanelProps) {
   const [activeTab, setActiveTab] = useState<ReaderRecordTab>(
     requestedTab ?? (selectedVisualRegionId ? 'visual' : 'learning'),
@@ -206,6 +231,7 @@ export function ReaderRecordPanel({
   const [workKindFilter, setWorkKindFilter] = useState<WorkKindFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [resultLimit, setResultLimit] = useState(MAX_READER_RECORD_RESULTS);
+  const [deleteSelection, setDeleteSelection] = useState<Set<string>>(() => new Set());
   const tabRefs = useRef<Record<ReaderRecordTab, HTMLButtonElement | null>>({
     learning: null,
     work: null,
@@ -304,6 +330,37 @@ export function ReaderRecordPanel({
   );
   const visibleFindingItems = findingItems.filter((highlight) => visibleItemKeys.has(highlightKey(highlight)));
   const visibleFollowUpItems = visibleWorkItems.filter((highlight) => visibleItemKeys.has(highlightKey(highlight)));
+  const currentDeleteItems = activeTab === 'visual'
+    ? boundedVisualResults.items.map((region) => `visual:${region.id}`)
+    : (activeTab === 'learning'
+      ? boundedHighlightResults.items
+      : [...(showFindingSection ? visibleFindingItems : []), ...visibleFollowUpItems]
+    ).map((highlight) => `highlight:${highlightKey(highlight)}`);
+  const selectedDeleteCount = currentDeleteItems.filter((key) => deleteSelection.has(key)).length;
+  const toggleDeleteSelection = (key: string) => setDeleteSelection((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const clearDeleteSelection = (key: string) => setDeleteSelection((current) => {
+    if (!current.has(key)) return current;
+    const next = new Set(current);
+    next.delete(key);
+    return next;
+  });
+  const deleteSelectedRecords = () => {
+    if (activeTab === 'visual') {
+      const ids = new Set(currentDeleteItems.filter((key) => deleteSelection.has(key)).map((key) => key.slice(7)));
+      const regions = boundedVisualResults.items.filter((region) => ids.has(region.id));
+      if (regions.length) onDeleteVisualRegions?.(regions);
+    } else {
+      const ids = new Set(currentDeleteItems.filter((key) => deleteSelection.has(key)).map((key) => key.slice(10)));
+      const records = orderedHighlights.filter((highlight) => ids.has(highlightKey(highlight)));
+      if (records.length) onDeleteHighlights?.(records);
+    }
+    setDeleteSelection(new Set());
+  };
   const searchActive = Boolean(normalizeReaderSearchText(searchQuery));
   const activeResultCount = activeTab === 'visual' ? visualItems.length : navigationItems.length;
   const activeResultWindow = activeTab === 'visual' ? boundedVisualResults : boundedHighlightResults;
@@ -507,6 +564,29 @@ export function ReaderRecordPanel({
         aria-labelledby={activeTab === 'learning' ? 'reader-record-learning-tab' : activeTab === 'work' ? 'reader-record-work-tab' : 'reader-record-visual-tab'}
         className="flex-1 overflow-y-auto p-2"
       >
+        {(activeTab === 'visual' ? visualItems.length > 0 : navigationItems.length > 0) && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-low px-2 py-1.5">
+            <label className="inline-flex items-center gap-1.5 text-[10px] text-on-surface-variant">
+              <input
+                type="checkbox"
+                checked={currentDeleteItems.length > 0 && currentDeleteItems.every((key) => deleteSelection.has(key))}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setDeleteSelection((current) => {
+                  const next = new Set(current);
+                  currentDeleteItems.forEach((key) => checked ? next.add(key) : next.delete(key));
+                  return next;
+                  });
+                }}
+                aria-label="현재 표시 기록 모두 삭제 선택"
+              />
+              현재 목록 모두 선택
+            </label>
+            <button type="button" disabled={!selectedDeleteCount} onClick={deleteSelectedRecords} className="rounded-md bg-error-container/50 px-2 py-1 text-[10px] font-semibold text-error disabled:opacity-40">
+              선택 삭제 {selectedDeleteCount ? `· ${selectedDeleteCount}` : ''}
+            </button>
+          </div>
+        )}
         {currentResultIndex >= 0 && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-surface-container px-2 py-1.5" role="group" aria-label="현재 결과 원문 이동">
             <span className="text-[10px] font-semibold text-on-surface-variant">현재 결과 {currentResultIndex + 1} / {currentResultTotal}</span>
@@ -560,7 +640,9 @@ export function ReaderRecordPanel({
                   selected={selectedVisualRegionId === region.id}
                   onNavigate={() => onNavigateVisualRegion?.(region)}
                   onEdit={() => onEditVisualRegion?.(region)}
-                  onDelete={() => onDeleteVisualRegion?.(region)}
+                  onDelete={() => { clearDeleteSelection(`visual:${region.id}`); onDeleteVisualRegion?.(region); }}
+                  deleteSelected={deleteSelection.has(`visual:${region.id}`)}
+                  onToggleDelete={() => toggleDeleteSelection(`visual:${region.id}`)}
                 />
               ))}
             </div>
@@ -582,6 +664,9 @@ export function ReaderRecordPanel({
                       selected={highlightKey(highlight) === selectedHighlightKey}
                       onNavigate={() => onNavigate(highlight)}
                       onEdit={() => onEdit(highlight)}
+                      onDelete={() => { clearDeleteSelection(`highlight:${highlightKey(highlight)}`); onDeleteHighlights?.([highlight]); }}
+                      deleteSelected={deleteSelection.has(`highlight:${highlightKey(highlight)}`)}
+                      onToggleDelete={() => toggleDeleteSelection(`highlight:${highlightKey(highlight)}`)}
                     />
                   ))}
                 </div>
@@ -598,6 +683,9 @@ export function ReaderRecordPanel({
                 selected={highlightKey(highlight) === selectedHighlightKey}
                 onNavigate={() => onNavigate(highlight)}
                 onEdit={() => onEdit(highlight)}
+                onDelete={() => { clearDeleteSelection(`highlight:${highlightKey(highlight)}`); onDeleteHighlights?.([highlight]); }}
+                deleteSelected={deleteSelection.has(`highlight:${highlightKey(highlight)}`)}
+                onToggleDelete={() => toggleDeleteSelection(`highlight:${highlightKey(highlight)}`)}
                 onToggleResolved={activeTab === 'learning' ? () => onToggleResolved?.(highlight) : undefined}
                 resolving={resolvingHighlightKey === highlightKey(highlight)}
               />

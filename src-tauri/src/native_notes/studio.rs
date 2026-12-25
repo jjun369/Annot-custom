@@ -42,7 +42,7 @@ pub(super) fn source(n: &V, st: &V) -> V {
         n["updatedAt"].clone()
     };
     let mut out = json!({"id":format!("knowledge:{}",s(&n["id"])),"recordId":n["id"],"origin":"knowledge",
-        "kind":meta.get("kind").cloned().unwrap_or(json!("memo")),"title":cur["title"],
+        "kind":meta.get("kind").cloned().unwrap_or(json!("memo")),"title":cur["title"],"folderId":n["folderId"],
         "originalText":n["rawText"],"text":cur["rawText"],"tags":meta.get("tags").cloned().or_else(||n.get("initialTags").cloned()).unwrap_or(json!([])),
         "originLabel":origin(n),"sourceUpdatedAt":time,"updatedAt":time,"ownsText":true});
     if let Some(url) = meta.get("url") {

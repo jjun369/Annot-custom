@@ -1,8 +1,16 @@
 # Roadmap
 
+## 노트 분류 · 0.14.0 로컬 빌드
+
+노트에서 상위·하위 폴더를 만들고, 한 갈래의 메모를 모아 보고, 새 노트나 가져온 파일의 저장 위치를 선택할 수 있습니다. 실제 사용에서는 미분류 메모를 한꺼번에 옮기는 과정과 폴더 지도에서 목적지를 찾는 과정을 우선 확인합니다. 기존 메모의 내용이나 AI 정리 상태는 폴더 구조와 독립적으로 유지합니다.
+
+Native Preview 0.13.0 adds a single-owner PDF conversation popout/return flow and quoted follow-up branches in PDF and independent SideChat conversations. 0.12.4 adds explicit PDF text reading for Reader and linked SideChat questions, with bounded tools and page citations. Model lists distinguish account confirmed and cached entries.
+
+0.14.0 carries the hierarchical memo-folder implementation as a local build. Check migration and backup behavior with copied Libraries during evaluation. Public release status is separate from this local version.
+
 ## Native Preview
 
-Verify Rust endpoints against every existing desktop flow and backup fixture before promoting Native Preview to a stable installer.
+PageDock 0.13.0 moves the existing PDF session into one dedicated Tauri window, returns its composer and draft to Reader, and keeps quoted follow-up branches inside their originating session. 0.12.3 adds dynamic Codex model and per-model reasoning selection to Native Preview PDF chat and SideChat, with requested and resolved answer metadata kept separately. 0.12.2 added the PDF selection-to-SideChat WebView2 handoff alongside 0.12.1's full v3 manual Library snapshots, v1/v2 merge import, selected-note Markdown export, and native-only backup settings. Run the isolated packaged WebView2 smoke before promoting Native Preview to a stable installer.
 
 ## 0.11.0 — 노트와 편집 복구
 

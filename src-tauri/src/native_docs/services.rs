@@ -7,6 +7,25 @@ fn config() -> Result<PathBuf> {
         .map(PathBuf::from)
         .ok_or("설정 경로 오류".into())
 }
+pub(super) fn export_backup_file(
+    root: &Path,
+    destination: &Path,
+    include_pdfs: bool,
+) -> Result<Value> {
+    backup::export_backup_file(root, destination, include_pdfs)
+}
+pub(super) fn inspect_backup_file(source: &Path) -> Result<Value> {
+    backup::inspect_backup_file(source)
+}
+pub(super) fn import_backup_file(
+    root: &Path,
+    source: &Path,
+    confirmed: bool,
+    version: u64,
+    digest: &str,
+) -> Result<Value> {
+    backup::import_backup_file(root, source, confirmed, version, digest)
+}
 pub(super) fn handle(req: &Request) -> Result<Reply> {
     if req.path == "/api/office" {
         return office::handle(req);

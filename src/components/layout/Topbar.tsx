@@ -28,16 +28,21 @@ export function Topbar() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [sideChatNotice, setSideChatNotice] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const openSideChat = () => {
+    setSideChatNotice('');
     if (window.pageDockDesktop?.sideChat) {
-      void window.pageDockDesktop.sideChat.open();
+      void window.pageDockDesktop.sideChat.open().catch((error: unknown) => {
+        setSideChatNotice(error instanceof Error ? error.message : '사이드채팅 창을 열지 못했습니다.');
+      });
       return;
     }
     // A normal browser is useful for local UI review too. Do not infer popup
     // success from window.open: browsers may return null for a blocked popup.
-    void window.open('/side-chat', '_blank', 'popup,width=1260,height=860');
+    const popup = window.open('/side-chat', '_blank', 'popup,width=1260,height=860');
+    if (!popup) setSideChatNotice('팝업이 차단되었습니다. 브라우저에서 팝업을 허용해 주세요.');
   };
 
   useEffect(() => {
@@ -106,6 +111,7 @@ export function Topbar() {
               <PanelRightOpen size={15} strokeWidth={2} />
               <span className="hidden lg:inline">사이드채팅</span>
             </button>
+            {sideChatNotice && <span role="status" className="max-w-56 text-[10px] text-error">{sideChatNotice}</span>}
             {activeSessionFolder && (
             <button
               onClick={toggleChat}

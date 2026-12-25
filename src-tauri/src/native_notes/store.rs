@@ -185,6 +185,7 @@ pub(super) fn note_version(n: &V) -> String {
     hash(&serde_json::to_string(&a).unwrap_or_default())
 }
 pub(super) fn capture(k: &mut V, input: &V) -> Result<(Option<V>, Option<V>), String> {
+    let folder = super::folders::checked_id(k, input, "folderId")?;
     let text = s(&input["text"]);
     let text = if input["requestId"].is_string() {
         text
@@ -208,6 +209,9 @@ pub(super) fn capture(k: &mut V, input: &V) -> Result<(Option<V>, Option<V>), St
     }
     let t = now();
     let mut n = json!({"id":id(),"rawText":text,"sourceName":if s(&input["sourceName"]).trim().is_empty() {"직접 입력"} else {s(&input["sourceName"]).trim()},"contentHash":h,"title":if s(&input["title"]).trim().is_empty() {text.lines().next().unwrap_or("").chars().take(80).collect::<String>()} else {s(&input["title"]).trim().to_string()},"summary":"","status":"inbox","createdAt":t,"updatedAt":t});
+    if let Some(folder) = folder {
+        n["folderId"] = json!(folder);
+    }
     for key in [
         "requestId",
         "initialTags",

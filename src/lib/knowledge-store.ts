@@ -27,6 +27,7 @@ export interface KnowledgeProvenance {
   originDate?: string;
   ai?: {
     answerId?: string;
+    sessionId?: string;
     provider?: string;
     model?: string;
     generatedAt?: string;
@@ -52,7 +53,14 @@ export interface KnowledgeImageAttachment {
   byteLength: number;
 }
 
+export interface KnowledgeNoteFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+}
+
 export interface KnowledgeNote {
+  folderId?: string | null;
   requestId?: string;
   summaryVersion?: string;
   currentVersion?: string;
@@ -163,6 +171,7 @@ export interface KnowledgeConflict {
 
 export interface KnowledgeSnapshot {
   version: 2;
+  noteFolders?: KnowledgeNoteFolder[];
   notes: KnowledgeNote[];
   topics: KnowledgeTopic[];
   reviews: KnowledgeReview[];
@@ -267,6 +276,9 @@ export function normalizeKnowledgeProvenance(value: unknown): KnowledgeProvenanc
       ...(typeof aiRecord.answerId === 'string' && aiRecord.answerId.trim()
         ? { answerId: aiRecord.answerId.trim().slice(0, 200) }
         : {}),
+      ...(typeof aiRecord.sessionId === 'string' && aiRecord.sessionId.trim()
+        ? { sessionId: aiRecord.sessionId.trim().slice(0, 200) }
+        : {}),
       ...(typeof aiRecord.provider === 'string' && aiRecord.provider.trim()
         ? { provider: aiRecord.provider.trim().slice(0, 80) }
         : {}),
@@ -337,6 +349,8 @@ function normalizeStore(value: unknown): KnowledgeSnapshot {
     const rawText = String(note.rawText ?? '');
     return {
       id: String(note.id ?? randomUUID()),
+      // Preserve optional native metadata verbatim during unrelated legacy writes.
+      ...(note.folderId !== undefined ? { folderId: note.folderId as KnowledgeNote['folderId'] } : {}),
       ...(Array.isArray(note.initialTags) ? { initialTags: stringArray(note.initialTags) } : {}),
       ...(typeof note.requestId === 'string' ? { requestId: note.requestId } : {}),
       ...(typeof note.summaryVersion === 'string' ? { summaryVersion: note.summaryVersion } : {}),
@@ -466,7 +480,10 @@ function normalizeStore(value: unknown): KnowledgeSnapshot {
     };
   });
 
-  return { version: 2, notes, topics, reviews, conflicts };
+  return {
+    version: 2, notes, topics, reviews, conflicts,
+    ...(record.noteFolders !== undefined ? { noteFolders: record.noteFolders as KnowledgeSnapshot['noteFolders'] } : {}),
+  };
 }
 
 async function readStore(): Promise<LoadedKnowledgeStore> {

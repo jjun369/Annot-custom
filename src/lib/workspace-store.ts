@@ -9,6 +9,10 @@ export interface PendingChatRequest {
   displayContent?: string;
   sourceContext?: ChatSourceContext;
   autoSend: boolean;
+  /** Show a bounded PDF quote candidate without changing or sending the composer. */
+  selectionCandidate?: boolean;
+  /** After the user accepts this candidate, move the PDF composer to its window. */
+  openPdfChatWindow?: boolean;
   /** Open the composer for a local-first DeepSeek question without a primary turn. */
   deepSeekDirect?: boolean;
 }

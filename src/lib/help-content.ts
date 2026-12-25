@@ -1,4 +1,4 @@
-export type HelpSectionId = 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings' | 'library-evidence' | 'office';
+export type HelpSectionId = 'notes' | 'library' | 'sources' | 'studio' | 'research' | 'knowledge' | 'settings' | 'library-evidence' | 'office';
 export type HelpTabId = 'screen' | 'guide' | 'troubleshooting';
 
 export interface HelpContentGroup {
@@ -14,6 +14,15 @@ export interface ScreenHelpContent {
 }
 
 export const SCREEN_HELP: Record<HelpSectionId, ScreenHelpContent> = {
+  notes: {
+    eyebrow: '노트',
+    title: '메모를 쓰고 폴더로 정리하는 곳',
+    summary: '본문을 바로 작성하고 필요할 때 상위와 하위 폴더로 정리하세요.',
+    groups: [
+      { title: '작성과 분류', items: ['새 노트를 누르면 현재 폴더에 작성합니다. 저장 폴더에서 다른 위치나 미분류를 고를 수 있습니다.', '폴더 탐색에서 폴더와 하위 폴더를 만들고, 폴더 지도로 분기를 살펴보세요.', '노트의 폴더 이동 또는 여러 노트 이동으로 본문을 바꾸지 않고 위치를 옮길 수 있습니다.', '파일 가져오기에서 저장 폴더를 고르고 txt 또는 Markdown 파일을 선택하세요. 같은 내용의 노트는 기존 위치에 남습니다.'] },
+      { title: '저장과 복구', items: ['입력을 멈추면 자동 저장됩니다. Ctrl+S로 바로 저장할 수 있습니다.', '임시 복구본에서 저장본과 비교한 뒤 편집기로 열 수 있습니다. 저장 충돌은 두 본문을 비교해 해결하세요.', '폴더를 삭제하면 안의 노트와 하위 폴더는 상위 위치로 옮겨집니다.'] },
+    ],
+  },
   'library-evidence': {
     eyebrow: '근거 대화',
     title: '저장된 자료를 근거로 질문하기',

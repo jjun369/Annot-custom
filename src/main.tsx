@@ -14,5 +14,9 @@ const pages = {
  '/sources':lazy(()=>import('./app/sources/page')),
  '/studio':lazy(()=>import('./app/studio/page')),
 };
+const requestedRoute = new URLSearchParams(location.search).get('route');
+if (requestedRoute && Object.hasOwn(pages, requestedRoute)) {
+  window.history.replaceState(null, '', `${requestedRoute}${location.hash}`);
+}
 const Page=pages[location.pathname as keyof typeof pages]??pages['/'];
 createRoot(document.getElementById('root')!).render(<RootLayout><Suspense fallback={null}><Page/></Suspense></RootLayout>);

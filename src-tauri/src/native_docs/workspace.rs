@@ -367,7 +367,7 @@ fn collection(req: &Request, b: &Value, root: &Path, region: bool) -> Result<Val
     let idkey = if region { "regionId" } else { "cardId" };
     let singular = if region { "region" } else { "card" };
     if req.method == "GET" {
-        return Ok(json!({key:arr}));
+        return Ok(json!({(key):arr}));
     }
     let result = match req.method.as_str() {
         "POST" => {
@@ -382,7 +382,7 @@ fn collection(req: &Request, b: &Value, root: &Path, region: bool) -> Result<Val
                 item["reviewCount"] = json!(0);
             }
             arr.push(item.clone());
-            json!({singular:item})
+            json!({(singular):item})
         }
         "PATCH" => {
             let target = strv(&b[idkey]);
@@ -405,15 +405,42 @@ fn collection(req: &Request, b: &Value, root: &Path, region: bool) -> Result<Val
                 item["reviewCount"] = json!(item["reviewCount"].as_u64().unwrap_or(0) + 1);
             }
             item["updatedAt"] = json!(now());
-            json!({singular:item})
+            json!({(singular):item})
+        }
+        "PUT" if region => {
+            let records = b["regions"].as_array().ok_or("regions required")?;
+            let document_id = v_null_doc(root, p)?;
+            for record in records {
+                let record_id = strv(&record["id"]);
+                if record_id.is_empty() || !record["page"].is_u64() || !record["rect"].is_object() {
+                    return Err("복원할 영역 기록이 올바르지 않습니다.".into());
+                }
+                let mut restored = record.clone();
+                restored["documentId"] = document_id.clone();
+                if let Some(existing) = arr.iter_mut().find(|item| strv(&item["id"]) == record_id) {
+                    *existing = restored;
+                } else {
+                    arr.push(restored);
+                }
+            }
+            json!({(key):arr})
         }
         "DELETE" => {
-            let target = strv(&b[idkey]);
-            if !arr.iter().any(|x| strv(&x["id"]) == target) {
-                return Err("항목을 찾을 수 없습니다.".into());
+            let mut targets: Vec<&str> = b[if region { "regionIds" } else { "cardIds" }]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let single = strv(&b[idkey]);
+            if !single.is_empty() {
+                targets.push(single);
             }
-            arr.retain(|x| strv(&x["id"]) != target);
-            json!({key:arr})
+            if targets.is_empty() {
+                return Err("삭제할 항목이 없습니다.".into());
+            }
+            arr.retain(|x| !targets.iter().any(|target| strv(&x["id"]) == *target));
+            json!({(key):arr})
         }
         _ => return Err("지원하지 않는 요청입니다.".into()),
     };

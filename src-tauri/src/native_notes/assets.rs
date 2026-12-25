@@ -1,4 +1,4 @@
-use super::{config, store::*};
+use super::{config, folders, store::*};
 use crate::{Reply, Request};
 use serde_json::{json, Value as V};
 use std::{
@@ -6,6 +6,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
+use unicode_normalization::UnicodeNormalization;
 
 fn asset_path(root: &Path, h: &str, mime: &str) -> Result<PathBuf, String> {
     if h.len() != 64
@@ -152,6 +153,8 @@ pub(super) fn image(q: &Request) -> Result<Reply, String> {
         .ok_or("이미지를 선택해 주세요.")?;
     let mime = valid_image(&upload.data).ok_or("유효한 10MB 이하 PNG 또는 JPEG가 필요합니다.")?;
     let b = q.json()?;
+    let mut k = knowledge(&q.root)?;
+    let folder = folders::checked_id(&k, &b, "folderId")?;
     let text = s(&b["text"]).trim();
     if text.is_empty() || text.chars().count() > 100000 {
         return Err("이미지 설명을 입력해 주세요.".into());
@@ -172,7 +175,6 @@ pub(super) fn image(q: &Request) -> Result<Reply, String> {
         return Err("이미지 저장 검증 실패".into());
     }
     let attachment = json!({"id":h,"sha256":h,"mime":mime,"byteLength":upload.data.len()});
-    let mut k = knowledge(&q.root)?;
     let ch = hash_bytes(
         format!(
             "pagedock-knowledge-image-note\0{}\0{}",
@@ -197,6 +199,9 @@ pub(super) fn image(q: &Request) -> Result<Reply, String> {
     let mut n = json!({"id":id(),"rawText":text,"sourceName":format!("이미지 메모 · {}",upload.name),
       "contentHash":ch,"title":text.lines().next().unwrap_or("").chars().take(80).collect::<String>(),"summary":"","status":"inbox",
       "attachments":[attachment],"createdAt":t,"updatedAt":t});
+    if let Some(folder) = folder {
+        n["folderId"] = json!(folder);
+    }
     if let Some(p) = b.get("provenance") {
         let p = if p.is_string() {
             serde_json::from_str::<V>(s(p)).unwrap_or(V::Null)
@@ -257,6 +262,61 @@ fn create_file(p: &Path, text: &str) -> Result<(), String> {
 }
 pub(super) fn export(q: &Request) -> Result<Reply, String> {
     let b = q.json()?;
+    match s(&b["mode"]) {
+        "merged-preview" => {
+            let k = knowledge(&q.root)?;
+            let st = studio(&q.root)?;
+            let merged = merged_markdown(&k, &st, &b)?;
+            return Ok(Reply::json(json!({
+                "markdown": merged.markdown,
+                "previewHash": hash(&merged.markdown),
+                "noteCount": merged.note_count,
+                "sensitiveExcludedCount": merged.sensitive_excluded_count,
+                "filterExcludedCount": merged.filter_excluded_count
+            })));
+        }
+        "merged" => {
+            let expected = s(&b["expectedPreviewHash"]);
+            if expected.len() != 64 {
+                return Err("미리 보기를 다시 만든 뒤 저장해 주세요.".into());
+            }
+            let k = knowledge(&q.root)?;
+            let st = studio(&q.root)?;
+            let merged = merged_markdown(&k, &st, &b)?;
+            if merged.note_count == 0 {
+                return Err("선택한 조건에 맞는 메모가 없습니다.".into());
+            }
+            if hash(&merged.markdown) != expected {
+                return Err(
+                    "저장 전에 메모가 바뀌었습니다. 미리 보기를 다시 생성해 주세요.".into(),
+                );
+            }
+            let dest = PathBuf::from(s(&b["destination"]));
+            if !dest.is_absolute() || !dest.is_dir() {
+                return Err("내보내기 목적지 폴더를 선택하세요.".into());
+            }
+            let settings = read(&config().join("knowledge-import.json"), json!({}))?;
+            if let Ok(d) = fs::canonicalize(&dest) {
+                if let Ok(input) = fs::canonicalize(s(&settings["directory"])) {
+                    if d.starts_with(input) {
+                        return Err("연결된 메모 폴더 밖을 선택하세요.".into());
+                    }
+                }
+            }
+            let file_name = format!(
+                "PageDock-Knowledge-merged-{}.md",
+                chrono::Local::now().format("%Y%m%d-%H%M%S")
+            );
+            create_file(&dest.join(&file_name), &merged.markdown)?;
+            return Ok(Reply::json(json!({
+                "fileName": file_name,
+                "noteCount": merged.note_count,
+                "sensitiveExcludedCount": merged.sensitive_excluded_count,
+                "filterExcludedCount": merged.filter_excluded_count
+            })));
+        }
+        _ => {}
+    }
     let dest = PathBuf::from(s(&b["destination"]));
     if !dest.is_absolute() || !dest.is_dir() {
         return Err("내보내기 목적지 폴더를 선택하세요.".into());
@@ -307,6 +367,280 @@ pub(super) fn export(q: &Request) -> Result<Reply, String> {
     Ok(Reply::json(
         json!({"directory":out,"topicCount":list(&k,"topics").len(),"files":files}),
     ))
+}
+
+struct MergedMarkdown {
+    markdown: String,
+    note_count: usize,
+    sensitive_excluded_count: usize,
+    filter_excluded_count: usize,
+}
+
+fn string_filter(b: &V, key: &str, limit: usize, max_len: usize) -> Result<Vec<String>, String> {
+    let values = b[key]
+        .as_array()
+        .ok_or_else(|| format!("{} 선택 형식이 올바르지 않습니다.", key))?;
+    if values.len() > limit {
+        return Err("선택 항목이 너무 많습니다.".into());
+    }
+    let mut out = Vec::new();
+    for value in values {
+        let item = value
+            .as_str()
+            .ok_or_else(|| format!("{} 선택 형식이 올바르지 않습니다.", key))?
+            .trim();
+        if item.is_empty() || item.chars().count() > max_len {
+            return Err("선택 항목이 올바르지 않습니다.".into());
+        }
+        if !out.iter().any(|seen: &String| seen.as_str() == item) {
+            out.push(item.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn normalized_tag(tag: &str) -> String {
+    tag.nfkc().collect::<String>().trim().to_lowercase()
+}
+
+fn note_tags(note: &V, studio: &V) -> Vec<String> {
+    let source_key = format!("knowledge:{}", s(&note["id"]));
+    let source = find(studio, "sources", &source_key).unwrap_or(V::Null);
+    let mut out = Vec::new();
+    let mut values = arr(&note["initialTags"]);
+    values.extend_from_slice(list(&source, "tags"));
+    for value in &values {
+        if let Some(tag) = value.as_str() {
+            let tag = tag.trim();
+            if !tag.is_empty() && !out.iter().any(|seen: &String| seen.as_str() == tag) {
+                out.push(tag.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn has_sensitive_tag(tags: &[String]) -> bool {
+    const SENSITIVE_MARKERS: [&str; 11] = [
+        "sensitive",
+        "confidential",
+        "secret",
+        "restricted",
+        "private",
+        "internal",
+        "민감",
+        "기밀",
+        "대외비",
+        "비밀",
+        "내부전용",
+    ];
+    tags.iter().any(|tag| {
+        let value = normalized_tag(tag);
+        SENSITIVE_MARKERS
+            .iter()
+            .any(|marker| value.contains(marker))
+            || value.contains("보안")
+    })
+}
+
+fn provenance_label(note: &V) -> &'static str {
+    match s(&note["provenance"]["kind"]) {
+        "general_note" => "일반 메모",
+        "literature_claim" => "자료에서 읽은 내용",
+        "work_observation" => "직접 관찰·실험",
+        "personal_hypothesis" => "생각·아이디어",
+        "learned_from_others" => "전해 들은 내용",
+        "practical_knowhow" => "경험·노하우",
+        "ai_inference" => "AI 답변",
+        _ => "출처 유형 미지정",
+    }
+}
+
+fn export_date(value: &V) -> Option<&str> {
+    let value = value.as_str()?;
+    let date = value.get(..10)?;
+    if date.len() == 10
+        && date.as_bytes()[4] == b'-'
+        && date.as_bytes()[7] == b'-'
+        && date[..4].bytes().all(|b| b.is_ascii_digit())
+        && date[5..7].bytes().all(|b| b.is_ascii_digit())
+        && date[8..10].bytes().all(|b| b.is_ascii_digit())
+    {
+        Some(date)
+    } else {
+        None
+    }
+}
+
+fn export_title(note: &V) -> String {
+    let raw = s(&note["title"]).lines().next().unwrap_or("").trim();
+    let path_like = raw.starts_with('/')
+        || raw.starts_with("\\\\")
+        || raw.contains('/')
+        || raw.contains('\\')
+        || raw
+            .as_bytes()
+            .get(1)
+            .map(|c| *c == b':' && raw.as_bytes()[0].is_ascii_alphabetic())
+            .unwrap_or(false);
+    if raw.is_empty() || path_like {
+        return "메모".into();
+    }
+    raw.chars()
+        .filter(|c| !c.is_control())
+        .take(180)
+        .collect::<String>()
+}
+
+fn merged_markdown(k: &V, studio: &V, request: &V) -> Result<MergedMarkdown, String> {
+    let note_ids = string_filter(request, "noteIds", 500, 100)?;
+    if note_ids.is_empty() {
+        return Err("병합할 메모를 하나 이상 선택하세요.".into());
+    }
+    let tag_filters = string_filter(request, "tagFilters", 40, 80)?
+        .iter()
+        .map(|tag| normalized_tag(tag))
+        .collect::<Vec<_>>();
+    let topic_ids = string_filter(request, "topicIds", 100, 100)?;
+    let topics = list(k, "topics");
+    let mut topic_note_ids = std::collections::HashSet::new();
+    for topic_id in &topic_ids {
+        let topic = topics
+            .iter()
+            .find(|topic| s(&topic["id"]) == topic_id.as_str())
+            .ok_or("선택한 주제 목록이 바뀌었습니다. 목록을 새로고침해 주세요.")?;
+        for source_id in list(topic, "sourceNoteIds") {
+            if let Some(source_id) = source_id.as_str() {
+                topic_note_ids.insert(source_id.to_string());
+            }
+        }
+    }
+
+    let mut markdown = String::from("# PageDock 선택 메모\n\n");
+    let mut note_count = 0;
+    let mut sensitive_excluded_count = 0;
+    let mut filter_excluded_count = 0;
+    for note_id in &note_ids {
+        let note = list(k, "notes")
+            .iter()
+            .find(|note| s(&note["id"]) == note_id && note["trashedAt"].is_null())
+            .ok_or("선택한 메모가 사라졌거나 휴지통에 있습니다. 목록을 새로고침해 주세요.")?;
+        let tags = note_tags(note, studio);
+        if has_sensitive_tag(&tags) {
+            sensitive_excluded_count += 1;
+            continue;
+        }
+        if (!tag_filters.is_empty()
+            && !tags.iter().any(|tag| {
+                tag_filters
+                    .iter()
+                    .any(|filter| normalized_tag(tag) == *filter)
+            }))
+            || (!topic_ids.is_empty() && !topic_note_ids.contains(note_id))
+        {
+            filter_excluded_count += 1;
+            continue;
+        }
+
+        let current = overlay(note, studio);
+        if s(&current["rawText"]).trim().is_empty() {
+            filter_excluded_count += 1;
+            continue;
+        }
+        if note_count == 0 {
+            markdown.push_str("선택한 원본 메모를 한 파일로 병합했습니다. 출처 유형은 기록 당시의 표시이며 사실 검증을 뜻하지 않습니다.\n\n");
+        }
+        markdown.push_str("---\n\n## ");
+        markdown.push_str(&export_title(&current));
+        markdown.push_str("\n\n");
+        if let Some(date) = export_date(&note["createdAt"]) {
+            markdown.push_str(&format!("- 작성일: {}\n", date));
+        }
+        if let Some(date) = export_date(&current["updatedAt"]) {
+            markdown.push_str(&format!("- 최근 수정일: {}\n", date));
+        }
+        markdown.push_str(&format!("- 출처 유형: {}\n", provenance_label(&current)));
+        if let Some(date) = export_date(&current["provenance"]["originDate"]) {
+            markdown.push_str(&format!("- 원본 기준일: {}\n", date));
+        }
+        markdown.push_str("\n");
+        markdown.push_str(s(&current["rawText"]).trim());
+        markdown.push_str("\n\n");
+        note_count += 1;
+    }
+    Ok(MergedMarkdown {
+        markdown,
+        note_count,
+        sensitive_excluded_count,
+        filter_excluded_count,
+    })
+}
+
+#[cfg(test)]
+mod merged_export_tests {
+    use super::*;
+
+    #[test]
+    fn merged_preview_uses_latest_note_text_and_omits_storage_metadata() {
+        let k = json!({
+            "topics": [{"id": "private-topic-id", "sourceNoteIds": ["private-note-id"]}],
+            "notes": [{
+                "id": "private-note-id",
+                "title": "Captured title",
+                "rawText": "captured text",
+                "sourceName": "C:\\private\\notes\\capture.md",
+                "initialTags": ["public"],
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-01T08:00:00Z",
+                "provenance": {"kind": "literature_claim", "originDate": "2025-11-30"},
+                "trashedAt": null
+            }]
+        });
+        let st = json!({"sources": [{
+            "id": "knowledge:private-note-id",
+            "title": "Edited title",
+            "textOverride": "latest edited text",
+            "tags": ["public"],
+            "updatedAt": "2026-12-03T09:00:00Z"
+        }]});
+        let request = json!({"noteIds": ["private-note-id"], "tagFilters": ["PUBLIC"], "topicIds": ["private-topic-id"]});
+
+        let result = merged_markdown(&k, &st, &request).expect("export preview");
+
+        assert_eq!(result.note_count, 1);
+        assert!(result.markdown.contains("latest edited text"));
+        assert!(!result.markdown.contains("captured text"));
+        assert!(result.markdown.contains("Edited title"));
+        assert!(result.markdown.contains("자료에서 읽은 내용"));
+        assert!(!result.markdown.contains("private-note-id"));
+        assert!(!result.markdown.contains("private-topic-id"));
+        assert!(!result.markdown.contains("C:\\private"));
+        assert!(!result.markdown.contains("capture.md"));
+    }
+
+    #[test]
+    fn merged_preview_excludes_sensitive_tagged_notes_even_when_selected() {
+        let k = json!({
+            "topics": [],
+            "notes": [{
+                "id": "sensitive-note-id",
+                "title": "Confidential draft",
+                "rawText": "do not export this body",
+                "initialTags": ["CONFIDENTIAL"],
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-01T08:00:00Z",
+                "trashedAt": null
+            }]
+        });
+        let request = json!({"noteIds": ["sensitive-note-id"], "tagFilters": [], "topicIds": []});
+
+        let result =
+            merged_markdown(&k, &json!({"sources": []}), &request).expect("export preview");
+
+        assert_eq!(result.note_count, 0);
+        assert_eq!(result.sensitive_excluded_count, 1);
+        assert!(!result.markdown.contains("do not export this body"));
+    }
 }
 fn settings() -> Result<V, String> {
     read(

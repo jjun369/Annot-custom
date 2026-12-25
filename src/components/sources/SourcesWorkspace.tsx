@@ -12,6 +12,7 @@ import { shouldCloseStudioEscape, SOURCE_KINDS } from '@/lib/sources-studio-shar
 import { NoteRecordActions } from '@/components/common/NoteRecordActions';
 import { RecordTrashButton, TrashedRecordNotice } from '@/components/common/RecordTrash';
 import { KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';
+import { FolderDestination } from '@/components/notes/FolderDestination';
 import { recordDisplayTitle } from '@/lib/knowledge-markdown';
 import type { StudioSource, StudioSourceKind } from '@/lib/sources-studio';
 import type { TreeNode } from '@/types';
@@ -47,6 +48,7 @@ export function SourceDialog({
   const [url, setUrl] = useState(source?.url ?? '');
   const [kind, setKind] = useState<StudioSourceKind>(source?.kind ?? (mode === 'clip' ? 'web_clip' : 'memo'));
   const [tags, setTags] = useState(source?.tags.join(', ') ?? '');
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [text, setText] = useState(mode === 'edit' && source?.ownsText ? source.text : '');
   const [error, setError] = useState('');
   const [history, setHistory] = useState<Array<{ title?: string; text: string; savedAt: string }>>([]);
@@ -93,7 +95,7 @@ export function SourceDialog({
       if (mode === 'memo' || mode === 'clip') {
         const response = await fetch('/api/sources-studio', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: mode, title, url, kind, text, tags: tagList }),
+          body: JSON.stringify({ action: mode, title, url, kind, text, tags: tagList, folderId }),
         });
         const body = await readJson(response);
         onCreated?.(body.source as StudioSource);
@@ -139,6 +141,7 @@ export function SourceDialog({
         {mode !== 'edit' && <label className="mt-3 block text-xs font-semibold text-on-surface">붙여 넣은 원문
           <textarea required maxLength={200_000} value={text} onChange={(event) => setText(event.target.value)} rows={9} className="mt-1 w-full resize-y rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2.5 font-normal leading-6 outline-none focus:border-primary" placeholder="PDF 없이도 저장할 수 있습니다. 웹페이지는 직접 복사한 텍스트만 붙여 넣습니다." />
         </label>}
+        {mode !== 'edit' && <div className="mt-3"><FolderDestination value={folderId} onChange={setFolderId} disabled={busy} /></div>}
         {mode === 'edit' && source && <>
           {source.ownsText ? <>
           <label className="mt-3 block text-xs font-semibold text-on-surface">본문

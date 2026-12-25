@@ -24,6 +24,8 @@ import { useRouter } from '@/navigation';
 
 import { KnowledgeConflictCard } from '@/components/knowledge/KnowledgeConflictCard';
 import { KnowledgeFolderCard } from '@/components/knowledge/KnowledgeFolderCard';
+import { FolderDestination } from '@/components/notes/FolderDestination';
+import { MergedMarkdownExportDialog } from '@/components/knowledge/MergedMarkdownExportDialog';
 import { KnowledgeLinks } from '@/components/knowledge/KnowledgeLinks';
 import { KnowledgeNoteMarkdown, KnowledgeNoteText } from '@/components/knowledge/KnowledgeNoteMarkdown';
 import { NoteRecordActions } from '@/components/common/NoteRecordActions';
@@ -120,6 +122,7 @@ export default function KnowledgePage() {
   const [noteImage, setNoteImage] = useState<File | null>(null);
   const [noteProvenanceKind, setNoteProvenanceKind] = useState<KnowledgeProvenanceKind>('general_note');
   const [noteOriginDate, setNoteOriginDate] = useState('');
+  const [noteFolderId, setNoteFolderId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [codexStatus, setCodexStatus] = useState<CodexSetupStatus | null>(null);
   const [authCheckError, setAuthCheckError] = useState('');
@@ -153,6 +156,7 @@ export default function KnowledgePage() {
   const [manualQueue, setManualQueue] = useState<ManualFileInput[]>([]);
   const [splitBusy, setSplitBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
+  const [mergedExportOpen, setMergedExportOpen] = useState(false);
   const stopBatch = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
   const draftLoaded = useRef(false);
@@ -332,7 +336,7 @@ export default function KnowledgePage() {
     setMessage(null);
     try {
       const result = await responseJson<CaptureKnowledgeResult>(await fetch('/api/knowledge', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: notes.map((note) => ({ ...note, folderId: noteFolderId })) }),
       }));
       await refresh();
       setMessage({
@@ -367,6 +371,7 @@ export default function KnowledgePage() {
         form.set('text', noteText);
         form.set('image', noteImage);
         form.set('provenance', JSON.stringify(provenance));
+        if (noteFolderId) form.set('folderId', noteFolderId);
         const result = await responseJson<CaptureKnowledgeResult>(await fetch('/api/knowledge/image-note', {
           method: 'POST', body: form,
         }));
@@ -843,6 +848,7 @@ export default function KnowledgePage() {
                     </label>
                   </div>
                   <p className="w-full text-[10px] leading-4 text-on-surface-variant">{KNOWLEDGE_MANUAL_PROVENANCE_OPTIONS.find((option) => option.value === noteProvenanceKind)?.description}. 출처 유형은 어디서 온 정보인지 나타내며 사실 여부나 신뢰도를 뜻하지 않습니다. 그림은 PNG/JPEG 10MB 이하 한 장만 붙일 수 있고, 설명 텍스트만 원격 AI 정리 대상으로 선택할 수 있습니다.</p>
+                  <FolderDestination value={noteFolderId} onChange={setNoteFolderId} disabled={captureBusy || splitBusy} />
                   <div className="flex flex-wrap items-center justify-end gap-2"><span className="text-[10px] text-outline">{noteText.length.toLocaleString()}자 · 입력 중인 초안은 이 PC에 자동 저장됩니다</span><label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-bold"><ImagePlus size={14} />{noteImage ? `그림 첨부됨 · ${noteImage.name}` : '그림 첨부'}<input ref={imageInput} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(event) => { setNoteImage(event.target.files?.[0] ?? null); }} /></label><label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-bold"><Upload size={14} />파일 여러 개<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple className="hidden" onChange={(event) => { if (event.target.files) void captureFiles(event.target.files); event.target.value = ''; }} /></label><button onClick={() => void captureText()} disabled={!noteText.trim() || captureBusy} className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary disabled:opacity-40">{captureBusy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}{noteImage ? '이미지 메모 보관' : '메모 보관'}</button></div>
                 </div>
               </div>
@@ -925,7 +931,7 @@ export default function KnowledgePage() {
           {view === 'wiki' && <section>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-xl font-bold">정리된 노트와 원본 찾기</h2><p className="mt-1 text-xs text-on-surface-variant">확인한 주제와 아직 정리 전인 원본 메모를 함께 검색합니다.</p></div>
-              <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void exportKnowledge()} disabled={exportBusy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{exportBusy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}Markdown 내보내기</button><button type="button" onClick={() => void exportKnowledge('mirror')} disabled={exportBusy} className="rounded-lg border border-outline-variant/25 px-3 py-2 text-[10px] font-bold disabled:opacity-40">Markdown 미러 갱신</button></div>
+              <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void exportKnowledge()} disabled={exportBusy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary disabled:opacity-40">{exportBusy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}Markdown 내보내기</button><button type="button" onClick={() => setMergedExportOpen(true)} className="rounded-lg border border-primary/30 px-3 py-2 text-[10px] font-bold text-primary hover:bg-primary-container">선택 메모 병합</button><button type="button" onClick={() => void exportKnowledge('mirror')} disabled={exportBusy} className="rounded-lg border border-outline-variant/25 px-3 py-2 text-[10px] font-bold disabled:opacity-40">Markdown 미러 갱신</button></div>
             </div>
             <LocalSearch onOpen={async (hit, signal) => {
               if (hit.kind === 'draft' || hit.kind === 'source') {
@@ -996,6 +1002,10 @@ export default function KnowledgePage() {
           void refresh().catch(() => setMessage({ text: '저장했습니다. 목록을 다시 불러와 주세요.', error: true }));
         }} />}
       {splitPreview && <KnowledgeSplitDialog sourceName={splitPreview.sourceName} charCount={splitPreview.charCount} segments={splitPreview.segments} warnings={splitPreview.warnings} allowSingle={splitPreview.charCount <= 100_000} busy={splitBusy} onCancel={() => { if (!splitBusy) { setSplitPreview(null); setManualQueue([]); } }} onImport={(mode) => void importSplitPreview(mode)} />}
+      {mergedExportOpen && <MergedMarkdownExportDialog notes={data.notes} topics={data.topics} onClose={() => setMergedExportOpen(false)} onSaved={(result) => {
+        setMergedExportOpen(false);
+        setMessage({ text: `${result.noteCount}개 메모를 ${result.fileName}에 저장했습니다. 민감 태그 제외 ${result.sensitiveExcludedCount}개. 파일을 직접 확인한 뒤 필요한 곳에 수동 업로드하세요.` });
+      }} />}
     </main>
   );
 }

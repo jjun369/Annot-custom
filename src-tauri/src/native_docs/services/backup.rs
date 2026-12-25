@@ -1,6 +1,29 @@
 use super::*;
-use std::io::{Cursor, Read, Write};
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+use std::io::{Cursor, Write};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+mod snapshot;
+
+pub(crate) fn export_backup_file(
+    root: &Path,
+    destination: &Path,
+    include_pdfs: bool,
+) -> Result<Value> {
+    snapshot::export_file(root, destination, include_pdfs)
+}
+
+pub(crate) fn inspect_backup_file(source: &Path) -> Result<Value> {
+    snapshot::inspect_file(source)
+}
+
+pub(crate) fn import_backup_file(
+    root: &Path,
+    source: &Path,
+    confirmed: bool,
+    version: u64,
+    digest: &str,
+) -> Result<Value> {
+    snapshot::import_selected_file(root, source, confirmed, Some((version, digest)))
+}
 fn archive(root: &Path, include: bool) -> Result<Vec<u8>> {
     let mut entries = vec![];
     for e in walkdir::WalkDir::new(root).follow_links(false) {
@@ -81,89 +104,9 @@ pub(super) fn handle(req: &Request) -> Result<Reply> {
             .iter()
             .find(|f| f.field == "file")
             .ok_or("백업 파일이 필요합니다.")?;
-        let mut z = ZipArchive::new(Cursor::new(&file.data)).map_err(err)?;
-        let mut raw = String::new();
-        z.by_name("manifest.json")
-            .map_err(err)?
-            .read_to_string(&mut raw)
-            .map_err(err)?;
-        let m: Value = serde_json::from_str(&raw).map_err(err)?;
-        if m["format"] != "annot-portable-backup" || !matches!(m["version"].as_u64(), Some(1 | 2)) {
-            return Err("지원하지 않는 백업입니다.".into());
-        }
-        let mut entries = vec![];
-        let mut total = 0u64;
-        for item in m["files"].as_array().ok_or("백업 목록 오류")? {
-            let p = rel(strv(&item["path"]))?;
-            if p.is_empty() {
-                return Err("백업 경로 오류".into());
-            }
-            if p.eq_ignore_ascii_case(".annot/pagedock.sqlite")
-                || p.starts_with(".annot/trash/")
-                || p.starts_with(".annot/backups/")
-            {
-                return Err("백업 경로 오류".into());
-            }
-            let mut f = z.by_name(&format!("library/{}", p)).map_err(err)?;
-            total = total.checked_add(f.size()).ok_or("백업 크기 오류")?;
-            if total > 2 * 1024 * 1024 * 1024 {
-                return Err("백업 크기 제한 초과".into());
-            }
-            let mut b = vec![];
-            f.read_to_end(&mut b).map_err(err)?;
-            if item["size"] != b.len() || item["sha256"] != hash(&b) {
-                return Err("백업 무결성 검사 실패".into());
-            }
-            entries.push((p, b));
-        }
-        let mut imported = 0;
-        let mut skipped = 0;
-        let mut renamed = 0;
-        for (p, b) in entries {
-            if p == ".annot/research-export.json" {
-                let v: Value = serde_json::from_slice(&b).map_err(err)?;
-                research::import(&req.root, &v)?;
-                continue;
-            }
-            let mut dest = safe(&req.root, &p)?;
-            if dest.exists() {
-                if fs::read(&dest).map_err(err)? == b {
-                    skipped += 1;
-                    continue;
-                }
-                let stem = dest
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
-                let ext = dest
-                    .extension()
-                    .and_then(|x| x.to_str())
-                    .unwrap_or("")
-                    .to_owned();
-                let mut i = 1;
-                loop {
-                    let n = if ext.is_empty() {
-                        format!("{}-복원-{}", stem, i)
-                    } else {
-                        format!("{}-복원-{}.{}", stem, i, ext)
-                    };
-                    let next = dest.with_file_name(n);
-                    if !next.exists() {
-                        dest = next;
-                        break;
-                    }
-                    i += 1;
-                }
-                renamed += 1;
-            }
-            fs::create_dir_all(dest.parent().unwrap()).map_err(err)?;
-            fs::write(dest, b).map_err(err)?;
-            imported += 1;
-        }
-        return Ok(Reply::json(
-            json!({"imported":imported,"renamed":renamed,"skipped":skipped}),
-        ));
+        return Ok(Reply::json(snapshot::import_legacy_bytes(
+            &req.root, &file.data,
+        )?));
     }
     Ok(unsupported())
 }

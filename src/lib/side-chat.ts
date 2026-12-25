@@ -157,3 +157,10 @@ export function canUseSideChatSource(sourceContext: ChatSourceContext | undefine
     && sourceContext.rects?.length,
   );
 }
+
+/** A local source locator can be kept even when no PDF text is sent. */
+export function canUseSideChatLocator(sourceContext: ChatSourceContext | undefined): boolean {
+  if (canUseSideChatSource(sourceContext)) return true;
+  if (sourceContext?.scope === 'page') return Boolean(sourceContext.page);
+  return sourceContext?.scope === 'pdf';
+}

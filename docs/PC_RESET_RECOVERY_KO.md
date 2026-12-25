@@ -25,7 +25,7 @@ Git은 `.annot/`, PDF, ZIP, `.env`, 빌드 출력 등을 제외합니다. GitHub
 6. 추가 안전 사본이 필요하면 PageDock을 완전히 종료한 뒤 Library 전체를 `.annot`와 PDF를 포함해 외부 저장장치로 복사합니다. SQLite 사용 중의 파일 일부만 복사하지 않습니다.
 7. 소스 저장소에서 `git status`와 원격 커밋을 확인합니다. 이번 문서가 포함된 `main`을 GitHub에서 읽을 수 있는지도 확인합니다.
 
-앱의 portable ZIP은 `.annot/trash`를 제외합니다. 휴지통 자료도 보존하려면 앱 종료 후 Library 전체를 별도 폴더 사본 또는 일반 ZIP으로 보관하세요. 이 일반 ZIP은 앱의 `복구 ZIP 가져오기` 형식과 다릅니다. 복구 시 앱을 종료하고 전체 Library 폴더를 빈 로컬 위치에 풀어 설정에서 그 폴더를 지정합니다.
+Native Preview의 portable v3 전체 ZIP은 원본 PDF와 SQLite 정적 스냅샷을 포함합니다. 휴지통 폴더와 장치별 설정·자격 증명은 제외됩니다. 별도 휴지통 보존이 필요하면 앱을 종료한 뒤 Library 전체를 따로 복사하세요. v1/v2 portable ZIP은 계속 사용할 수 있으며, 가져오기는 현재 Library에 병합합니다.
 
 모바일 연결 폴더의 `Backups/Manual`에는 PDF 포함 수동 백업을 만들 수 있습니다. `Backups/Auto` 및 NAS의 `PageDock-Backups/Auto`는 PDF 없는 자동 백업입니다. 폴더가 존재한다는 사실만으로 마지막 변경까지 백업됐다고 판단하지 않습니다.
 
@@ -52,13 +52,13 @@ PowerShell이 npm 스크립트 실행 정책으로 막으면 같은 명령의 `n
 
 ## 새 PC에서 앱 데이터 복구
 
-1. 새 Windows 로컬 디스크에 Library를 만듭니다. NAS 공유나 양방향 동기화 루트를 실제 Library로 사용하지 않습니다.
-2. 앱 설정의 ZIP 가져오기로 외부에 보관한 수동 전체 ZIP을 복원합니다. Python 도구가 없으면 512MB 이하 fallback만 가능하므로 더 큰 ZIP은 먼저 PDF/Python 도구를 준비합니다.
-3. PDF 열기, 하이라이트·메모·원문 이동, Knowledge·수정 이력·이미지 메모, 프로젝트, Studio와 저장 대화를 확인합니다.
-4. Codex 및 웹 AI에 다시 로그인하고, 필요한 선택적 공급자 연결을 다시 설정합니다.
-5. 메모 가져오기 폴더, 모바일 연결 폴더와 선택 자료, NAS 백업 위치를 새 경로에 맞게 지정합니다. 이후 새 전체 백업을 한 번 더 만듭니다.
+1. 새 Windows 로컬 디스크에 새 빈 Library 폴더를 만듭니다. NAS 공유나 양방향 동기화 루트를 실제 Library로 사용하지 않습니다.
+2. Native Preview Settings에서 `복구 ZIP 가져오기`를 누르고 외부에 보관한 ZIP을 고릅니다. v3는 manifest, 파일 해시와 SQLite 무결성을 확인한 뒤 선택한 빈 폴더에 복원하며, 기존 Library 폴더는 보존합니다. v1/v2는 현재 Library에 병합합니다.
+3. v3 복원이 끝나면 Settings가 새 폴더를 Library 경로로 저장합니다. PageDock을 완전히 종료하고 다시 실행해야 새 Library가 열립니다.
+4. PDF, 하이라이트·메모·원문 이동, Knowledge·수정 이력·이미지 메모, 프로젝트, Studio와 저장 대화를 확인합니다.
+5. Codex 및 웹 AI에 다시 로그인하고, 필요한 장치별 경로를 새 PC에 맞게 설정합니다. 이후 새 전체 복구 ZIP을 한 번 더 만듭니다.
 
-앱은 ZIP 가져오기 전에 PDF 없는 안전 백업을 만듭니다. 이 기능도 초기화 전에 만들어 외부로 옮기는 전체 백업을 대신하지 않습니다. portable backup은 Research DB를 정규화한 JSON으로 내보내고 가져오므로 임의로 SQLite 일부를 병합하지 않습니다.
+자동 백업은 PDF 없는 v2이며, Research DB를 정규화한 JSON으로 보관합니다. 수동 v3만 `VACUUM INTO`로 만든 SQLite 정적 스냅샷을 포함합니다. 어느 형식도 로그인 토큰을 포함하지 않습니다. v3 restore는 기존 폴더와 병합하지 않으므로 같은 Library에 남아 있는 사용 데이터를 덮어쓰지 않습니다.
 
 ## 이번 소스 백업의 범위
 

@@ -74,6 +74,41 @@ fn db(root: &Path) -> Result<Connection> {
     }
     Ok(c)
 }
+
+/// Create a consistent standalone SQLite copy for the full recovery archive.
+/// SQLite's VACUUM INTO reads the active database through its normal journaling
+/// layer, so the archive never copies a live `-wal`/`-shm` file pair.
+pub(super) fn vacuum_snapshot(root: &Path, destination: &Path) -> Result<()> {
+    let source = root.join(".annot/pagedock.sqlite");
+    if !source.is_file() {
+        // An empty newly-created Library still gets the normal schema/profile
+        // baseline before it is snapshotted.
+        drop(db(root)?);
+    }
+    if destination.exists() {
+        return Err("임시 백업 파일이 이미 있습니다.".into());
+    }
+    let c = Connection::open(&source).map_err(err)?;
+    let dest = destination
+        .to_str()
+        .ok_or_else(|| "임시 백업 경로를 읽을 수 없습니다.".to_string())?
+        .replace('\'', "''");
+    c.execute_batch(&format!("VACUUM INTO '{dest}'"))
+        .map_err(err)?;
+    let snapshot = Connection::open_with_flags(
+        destination,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(err)?;
+    let check: String = snapshot
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .map_err(err)?;
+    if check != "ok" {
+        let _ = fs::remove_file(destination);
+        return Err("연구 데이터베이스 스냅샷을 검증하지 못했습니다.".into());
+    }
+    Ok(())
+}
 fn camel(s: &str) -> String {
     let mut out = String::new();
     let mut upper = false;

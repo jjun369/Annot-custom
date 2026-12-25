@@ -17,7 +17,6 @@ import { normalizeModelPreference } from '@/lib/ai-providers/model-policy';
 import { readStoredReasoningEffort } from '@/lib/ai-providers/reasoning-policy';
 import {
   PDF_EXPORT_PREVIEW_FAILED,
-  PDF_HIGHLIGHT_DELETE_FAILED,
   PDF_HIGHLIGHT_MIGRATION_DEFERRED,
   PDF_HIGHLIGHT_SAVE_DEFERRED,
   PDF_NOTE_SAVE_FAILED,
@@ -110,6 +109,12 @@ type SelectionNotice = string | {
   recordLearningFilter?: ReaderLearningFilter;
 };
 
+interface ReaderUndoRecords {
+  pdfPath: string;
+  highlights: Highlight[];
+  visualRegions: VisualRegion[];
+}
+
 function loadHighlights(): Record<string, Highlight[]> {
   if (typeof window === 'undefined') return {};
 
@@ -185,6 +190,9 @@ export function PdfViewer() {
   const [visualRegionEditing, setVisualRegionEditing] = useState<VisualRegion | null>(null);
   const [visualRegionSaving, setVisualRegionSaving] = useState(false);
   const [selectionNotice, setSelectionNotice] = useState<SelectionNotice | null>(null);
+  const [pendingRecordDelete, setPendingRecordDelete] = useState<ReaderUndoRecords | null>(null);
+  const [undoRecords, setUndoRecords] = useState<ReaderUndoRecords | null>(null);
+  const [recordDeleteSaving, setRecordDeleteSaving] = useState(false);
   const [recordTabRequest, setRecordTabRequest] = useState<{
     tab: ReaderRecordTab;
     id: string;
@@ -237,6 +245,8 @@ export function PdfViewer() {
   const readingSaveTimeoutRef = useRef<number | null>(null);
   const lastPublishedReadingPageRef = useRef<number | null>(null);
   const visualCaptureClickIgnoreRef = useRef(false);
+  const activePdfPathRef = useRef(activePdfPath);
+  activePdfPathRef.current = activePdfPath;
 
   const fileUrl = useMemo(
     () => `/api/workspace/file?path=${encodeURIComponent(activePdfPath)}`,
@@ -469,6 +479,17 @@ export function PdfViewer() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && pendingRecordDelete) {
+        event.preventDefault();
+        if (!recordDeleteSaving) setPendingRecordDelete(null);
+        return;
+      }
+      if (event.key === 'Escape' && noteDialogOpen) {
+        event.preventDefault();
+        setDraftNote(selectedHighlight?.note ?? '');
+        setNoteDialogOpen(false);
+        return;
+      }
       if (event.key === 'Escape' && (visualCaptureMode || visualRegionDraft || visualRegionEditing)) {
         event.preventDefault();
         setVisualCaptureMode(false);
@@ -508,7 +529,7 @@ export function PdfViewer() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handlePageChange, numPages, visualCaptureMode, visualRegionDraft, visualRegionEditing]);
+  }, [handlePageChange, noteDialogOpen, numPages, pendingRecordDelete, recordDeleteSaving, selectedHighlight, visualCaptureMode, visualRegionDraft, visualRegionEditing]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -532,6 +553,17 @@ export function PdfViewer() {
 
     return () => window.clearTimeout(timeout);
   }, [selectionNotice]);
+
+  useEffect(() => {
+    if (!undoRecords) return;
+    const timeout = window.setTimeout(() => setUndoRecords(null), 10000);
+    return () => window.clearTimeout(timeout);
+  }, [undoRecords]);
+
+  useEffect(() => {
+    setPendingRecordDelete(null);
+    setUndoRecords(null);
+  }, [activePdfPath]);
 
   useEffect(() => {
     if (!activePdfPath) {
@@ -1203,6 +1235,120 @@ export function PdfViewer() {
     );
   };
 
+  const requestRecordDelete = (records: { highlights?: Highlight[]; visualRegions?: VisualRegion[] }) => {
+    const highlightsToDelete = [...new Map((records.highlights ?? []).map((item) => [item.annotationId || item.id, item])).values()];
+    const regionsToDelete = [...new Map((records.visualRegions ?? []).map((item) => [item.id, item])).values()];
+    if (highlightsToDelete.length || regionsToDelete.length) {
+      if (!activePdfPath) return;
+      setPendingRecordDelete({ pdfPath: activePdfPath, highlights: highlightsToDelete, visualRegions: regionsToDelete });
+    }
+  };
+
+  const confirmRecordDelete = async () => {
+    if (!pendingRecordDelete || !activePdfPath || recordDeleteSaving) return;
+    const deleting = pendingRecordDelete;
+    const targetPdfPath = deleting.pdfPath;
+    setRecordDeleteSaving(true);
+    try {
+      let nextHighlights = highlights;
+      let nextRegions = visualRegions;
+      if (deleting.highlights.length) {
+        const annotationIds = deleting.highlights
+          .map((item) => item.annotationId)
+          .filter((value): value is string => typeof value === 'string' && value.length > 0);
+        const highlightIds = deleting.highlights
+          .filter((item) => !item.annotationId)
+          .map((item) => item.id);
+        const response = await fetch('/api/workspace/annotations', {
+          method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pdfPath: targetPdfPath, annotationIds, highlightIds }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload?.error) throw new Error(payload?.error || '하이라이트를 삭제하지 못했습니다.');
+        nextHighlights = Array.isArray(payload.highlights)
+          ? mergeHighlights(payload.highlights as Highlight[])
+          : highlights.filter((item) => !deleting.highlights.some((removed) => (removed.annotationId || removed.id) === (item.annotationId || item.id)));
+        if (activePdfPathRef.current === targetPdfPath) {
+          setHighlights(nextHighlights);
+          setStoredHighlights(targetPdfPath, nextHighlights);
+        }
+        const selectedWasRemoved = deleting.highlights.some((item) => (item.annotationId || item.id) === selectedHighlightKey);
+        if (selectedWasRemoved) {
+          if (activePdfPathRef.current === targetPdfPath) {
+            setSelectedHighlightKey(null);
+            setNoteDialogOpen(false);
+            setFocusRects([]);
+          }
+        }
+      }
+      if (deleting.visualRegions.length) {
+        const response = await fetch('/api/workspace/visual-regions', {
+          method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pdfPath: targetPdfPath, regionIds: deleting.visualRegions.map((item) => item.id) }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload?.error) throw new Error(payload?.error || '영역 메모를 삭제하지 못했습니다.');
+        nextRegions = Array.isArray(payload.visualRegions) ? payload.visualRegions as VisualRegion[] : visualRegions.filter((item) => !deleting.visualRegions.some((removed) => removed.id === item.id));
+        if (activePdfPathRef.current === targetPdfPath) {
+          setVisualRegions(nextRegions);
+          if (deleting.visualRegions.some((item) => item.id === selectedVisualRegionId)) {
+            setSelectedVisualRegionId(null);
+            setFocusRects([]);
+          }
+        }
+      }
+      notifyReaderSummaryChanged();
+      if (activePdfPathRef.current === targetPdfPath) {
+        setUndoRecords({ ...deleting, pdfPath: targetPdfPath });
+        setPendingRecordDelete((current) => current?.pdfPath === targetPdfPath ? null : current);
+      }
+      const deletedCount = deleting.highlights.length + deleting.visualRegions.length;
+      if (activePdfPathRef.current === targetPdfPath) setSelectionNotice(`${deletedCount}개 기록을 삭제했습니다.`);
+    } catch (error) {
+      if (activePdfPathRef.current === targetPdfPath) setSelectionNotice(error instanceof Error ? error.message : '기록을 삭제하지 못했습니다.');
+    } finally {
+      setRecordDeleteSaving(false);
+    }
+  };
+
+  const undoRecordDelete = async () => {
+    if (!undoRecords || activePdfPath !== undoRecords.pdfPath || recordDeleteSaving) return;
+    const restore = undoRecords;
+    const targetPdfPath = restore.pdfPath;
+    setRecordDeleteSaving(true);
+    try {
+      if (restore.highlights.length) {
+        const response = await fetch('/api/workspace/annotations', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pdfPath: targetPdfPath, highlights: restore.highlights }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload?.error) throw new Error(payload?.error || '하이라이트를 복원하지 못했습니다.');
+        const nextHighlights = Array.isArray(payload.highlights) ? mergeHighlights(payload.highlights as Highlight[]) : highlights;
+        if (activePdfPathRef.current === targetPdfPath) {
+          setHighlights(nextHighlights);
+          setStoredHighlights(targetPdfPath, nextHighlights);
+        }
+      }
+      if (restore.visualRegions.length) {
+        const response = await fetch('/api/workspace/visual-regions', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pdfPath: targetPdfPath, regions: restore.visualRegions }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload?.error) throw new Error(payload?.error || '영역 메모를 복원하지 못했습니다.');
+        if (activePdfPathRef.current === targetPdfPath) setVisualRegions(Array.isArray(payload.visualRegions) ? payload.visualRegions as VisualRegion[] : visualRegions);
+      }
+      notifyReaderSummaryChanged();
+      setUndoRecords((current) => current?.pdfPath === targetPdfPath ? null : current);
+      if (activePdfPathRef.current === targetPdfPath) setSelectionNotice('삭제를 되돌렸습니다.');
+    } catch (error) {
+      if (activePdfPathRef.current === targetPdfPath) setSelectionNotice(error instanceof Error ? error.message : '삭제를 되돌리지 못했습니다.');
+    } finally {
+      setRecordDeleteSaving(false);
+    }
+  };
+
   const handleEraseSelection = async (targetPage: number, pageShell: HTMLDivElement | null) => {
     if (!eraseMode || annotationSyncing || !activePdfPath) return;
 
@@ -1215,69 +1361,21 @@ export function PdfViewer() {
       return;
     }
 
-    const removableIds = new Set(
-      pageHighlights
-        .filter((highlight) => {
-          const highlightRects = getHighlightRects(highlight);
-          return highlightRects.some((highlightRect) => (
-            rects.some((selectionRect) => selectionContainsHighlightRect(selectionRect, highlightRect))
-          ));
-        })
-        .map((highlight) => highlight.id),
-    );
+    const removableHighlights = pageHighlights.filter((highlight) => {
+      const highlightRects = getHighlightRects(highlight);
+      return highlightRects.some((highlightRect) => (
+        rects.some((selectionRect) => selectionContainsHighlightRect(selectionRect, highlightRect))
+      ));
+    });
 
-    if (removableIds.size === 0) {
+    if (removableHighlights.length === 0) {
       selection.removeAllRanges();
       setSelectionNotice('선택 영역 안에 삭제할 하이라이트가 없습니다.');
       return;
     }
 
     selection.removeAllRanges();
-
-    const removableHighlights = highlights.filter((highlight) => removableIds.has(highlight.id));
-    const nativeAnnotationIds = removableHighlights
-      .map((highlight) => highlight.annotationId)
-      .filter((value): value is string => typeof value === 'string' && value.length > 0);
-    const localHighlightIds = removableHighlights
-      .filter((highlight) => !highlight.annotationId)
-      .map((highlight) => highlight.id);
-
-    try {
-      setAnnotationSyncing(true);
-
-      const res = await fetch('/api/workspace/annotations', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pdfPath: activePdfPath,
-          annotationIds: nativeAnnotationIds,
-          highlightIds: localHighlightIds,
-        }),
-      });
-      const data = await res.json();
-
-      if (!res.ok || data?.error) {
-        throw new Error(typeof data?.error === 'string' ? data.error : '하이라이트를 지우지 못했습니다.');
-      }
-
-      const nextHighlights = Array.isArray(data.highlights)
-        ? mergeHighlights(data.highlights as Highlight[])
-        : highlights.filter((highlight) => !removableIds.has(highlight.id));
-      setHighlights(nextHighlights);
-      notifyReaderSummaryChanged();
-      if (selectedHighlightKey && removableHighlights.some((highlight) => (
-        (highlight.annotationId || highlight.id) === selectedHighlightKey
-      ))) {
-        setSelectedHighlightKey(null);
-      }
-
-      setSelectionNotice(`하이라이트 ${removableIds.size}개를 지웠습니다.`);
-    } catch (error) {
-      console.warn('Failed to delete PDF highlight.', error);
-      setSelectionNotice(PDF_HIGHLIGHT_DELETE_FAILED);
-    } finally {
-      setAnnotationSyncing(false);
-    }
+    requestRecordDelete({ highlights: removableHighlights });
   };
 
   const handleHighlightClick = (highlight: Highlight) => {
@@ -1288,6 +1386,11 @@ export function PdfViewer() {
     setSelectedHighlightKey(highlight.annotationId || highlight.id);
     setNoteDialogOpen(true);
     setSelectionNotice(null);
+  };
+
+  const cancelHighlightNoteEdit = () => {
+    setDraftNote(selectedHighlight?.note ?? '');
+    setNoteDialogOpen(false);
   };
 
   const handleSaveNote = async () => {
@@ -1315,7 +1418,10 @@ export function PdfViewer() {
         throw new Error(typeof data?.error === 'string' ? data.error : '메모를 저장하지 못했습니다.');
       }
 
-      setHighlights(Array.isArray(data.highlights) ? mergeHighlights(data.highlights as Highlight[]) : []);
+      const nextHighlights = Array.isArray(data.highlights) ? mergeHighlights(data.highlights as Highlight[]) : [];
+      setHighlights(nextHighlights);
+      setStoredHighlights(activePdfPath, nextHighlights);
+      setUndoRecords({ pdfPath: activePdfPath, highlights: [selectedHighlight], visualRegions: [] });
       notifyReaderSummaryChanged();
       setSelectionNotice(draftNote.trim() ? '하이라이트 메모를 저장했습니다.' : '메모를 비웠습니다.');
     } catch (error) {
@@ -1455,6 +1561,7 @@ export function PdfViewer() {
       setSelectedVisualRegionId(next.id);
       setFocusRects([next.rect]);
       setAnnotationListOpen(true);
+      if (editing) setUndoRecords({ pdfPath: activePdfPath, highlights: [], visualRegions: [editing] });
       setVisualRegionDraft(null);
       setVisualRegionEditing(null);
       showRecordNotice(editing ? '그림·표 기록을 변경했습니다.' : '그림·표 영역을 기록했습니다.', 'visual');
@@ -1476,32 +1583,7 @@ export function PdfViewer() {
   };
 
   const handleDeleteVisualRegion = async (region: VisualRegion) => {
-    if (!activePdfPath || visualRegionSaving) return;
-    if (!window.confirm(`p.${region.page}의 그림·표 기록을 삭제할까요? 이 작업은 되돌릴 수 없습니다.`)) return;
-    setVisualRegionSaving(true);
-    try {
-      const response = await fetch('/api/workspace/visual-regions', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pdfPath: activePdfPath, regionId: region.id }),
-      });
-      const payload = await response.json();
-      if (!response.ok || payload?.error) {
-        throw new Error(typeof payload?.error === 'string' ? payload.error : '그림·표 기록을 삭제하지 못했습니다.');
-      }
-      if (Array.isArray(payload.regions)) {
-        setVisualRegions(payload.regions as VisualRegion[]);
-      } else {
-        setVisualRegions((current) => current.filter((item) => item.id !== region.id));
-      }
-      if (selectedVisualRegionId === region.id) setSelectedVisualRegionId(null);
-      if (visualRegionEditing?.id === region.id) setVisualRegionEditing(null);
-      setSelectionNotice('그림·표 기록을 삭제했습니다.');
-    } catch {
-      setSelectionNotice('그림·표 기록을 삭제하지 못했습니다. 다시 시도해 주세요.');
-    } finally {
-      setVisualRegionSaving(false);
-    }
+    requestRecordDelete({ visualRegions: [region] });
   };
 
   const toggleVisualCaptureMode = () => {
@@ -1649,14 +1731,41 @@ export function PdfViewer() {
     setSelectionSnapshot(null);
   };
 
-  const openSideChatWithSource = (sourceContext: ChatSourceContext) => {
+  const queueSelectionQuestion = (snapshot: PdfSelectionSnapshot, openInWindow = false) => {
+    if (!activePdfPath || snapshot.text.length > MAX_SELECTION_CONTEXT_CHARS) {
+      setSelectionNotice('선택 영역이 너무 깁니다. 더 작은 범위를 선택해 주세요.');
+      return;
+    }
+    queueChatRequest({
+      id: crypto.randomUUID(),
+      prompt: '',
+      sourceContext: {
+        id: crypto.randomUUID(),
+        scope: 'selection',
+        documentId: activePdf?.documentId,
+        page: snapshot.page,
+        text: snapshot.text,
+        rects: snapshot.rects,
+      },
+      autoSend: false,
+      selectionCandidate: true,
+      openPdfChatWindow: openInWindow,
+    });
+  };
+
+  const openSideChatWithSource = async (sourceContext: ChatSourceContext) => {
     if (window.pageDockDesktop?.sideChat) {
-      void window.pageDockDesktop.sideChat.open({ sourceContext, pdfPath: activePdfPath });
-      setSelectionNotice('선택 원문을 사이드채팅 초안으로 전달했습니다. 직접 전송해 주세요.');
+      try {
+        await window.pageDockDesktop.sideChat.open({ sourceContext, pdfPath: activePdfPath });
+        setSelectionNotice('선택 원문을 독립 사이드채팅 초안으로 전달했습니다. 직접 전송해 주세요.');
+      } catch (error) {
+        setSelectionNotice(error instanceof Error ? error.message : '사이드채팅 창을 열지 못했습니다.');
+      }
       return;
     }
     const handoff = new URLSearchParams({ handoff: JSON.stringify({ sourceContext, pdfPath: activePdfPath }) });
-    void window.open(`/side-chat#${handoff}`, '_blank', 'popup,width=1260,height=860');
+    const popup = window.open(`/side-chat#${handoff}`, '_blank', 'popup,width=1260,height=860');
+    if (!popup) setSelectionNotice('팝업이 차단되었습니다. 브라우저에서 팝업을 허용해 주세요.');
   };
 
   const handleAskFromHighlight = () => {
@@ -1755,6 +1864,7 @@ export function PdfViewer() {
     }
     const snapshot = getSelectionSnapshot(targetPage, pageShell);
     setSelectionSnapshot(snapshot);
+    if (chatOpen && snapshot) queueSelectionQuestion(snapshot);
   };
 
   const selectionActionPosition = useMemo(() => {
@@ -1762,7 +1872,7 @@ export function PdfViewer() {
     // Keep the action bar next to the text that caused it. Aligning its trailing
     // edge with the selection end makes a short selection feel just as local as a
     // long one, while the flip prevents it from disappearing below the viewport.
-    const actionWidth = 350;
+    const actionWidth = 440;
     const actionHeight = 36;
     const gutter = 8;
     const desiredLeft = selectionSnapshot.viewportRect.right - actionWidth;
@@ -2008,6 +2118,8 @@ export function PdfViewer() {
         setVisualRegionEditing(region);
       }}
       onDeleteVisualRegion={(region) => void handleDeleteVisualRegion(region)}
+      onDeleteVisualRegions={(regions) => requestRecordDelete({ visualRegions: regions })}
+      onDeleteHighlights={(records) => requestRecordDelete({ highlights: records })}
     />
   ) : null;
 
@@ -2384,6 +2496,11 @@ export function PdfViewer() {
                   </span>
                 )
               )}
+              {undoRecords?.pdfPath === activePdfPath && (
+                <button type="button" disabled={recordDeleteSaving} onClick={() => void undoRecordDelete()} className="rounded-md bg-primary-container px-2 py-0.5 text-[10px] font-semibold text-primary disabled:opacity-50">
+                  되돌리기
+                </button>
+              )}
             </div>
 
           <div className="flex justify-center">
@@ -2466,6 +2583,16 @@ export function PdfViewer() {
         <SelectionActionBar
           left={selectionActionPosition.left}
           top={selectionActionPosition.top}
+          onAsk={() => {
+            if (!selectionSnapshot || !activePdfPath) return;
+            if (selectionSnapshot.text.length > MAX_SELECTION_CONTEXT_CHARS) {
+              setSelectionNotice('선택 영역이 너무 깁니다. 더 작은 범위를 선택해 주세요.');
+              return;
+            }
+            queueSelectionQuestion(selectionSnapshot);
+            window.getSelection()?.removeAllRanges();
+            setSelectionSnapshot(null);
+          }}
           onExplain={handleSelectionAsk}
           onDeepSeek={() => {
             if (!selectionSnapshot || !activePdfPath) return;
@@ -2490,13 +2617,23 @@ export function PdfViewer() {
             window.getSelection()?.removeAllRanges();
             setSelectionSnapshot(null);
           }}
+          onPopup={() => {
+            if (!selectionSnapshot || !activePdfPath) return;
+            if (selectionSnapshot.text.length > MAX_SELECTION_CONTEXT_CHARS) {
+              setSelectionNotice('선택 영역이 너무 깁니다. 더 작은 범위를 선택해 주세요.');
+              return;
+            }
+            queueSelectionQuestion(selectionSnapshot, true);
+            window.getSelection()?.removeAllRanges();
+            setSelectionSnapshot(null);
+          }}
           onSideChat={() => {
             if (!selectionSnapshot || !activePdfPath) return;
             if (selectionSnapshot.text.length > MAX_SELECTION_CONTEXT_CHARS) {
               setSelectionNotice('선택 영역이 너무 깁니다. 더 작은 범위를 선택해 주세요.');
               return;
             }
-            openSideChatWithSource({
+            void openSideChatWithSource({
               id: crypto.randomUUID(),
               scope: 'selection',
               documentId: activePdf?.documentId,
@@ -2543,8 +2680,9 @@ export function PdfViewer() {
                 </p>
               </div>
               <button
-                onClick={() => setNoteDialogOpen(false)}
+                onClick={cancelHighlightNoteEdit}
                 className="shrink-0 rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high"
+                aria-label="메모 편집 취소"
               >
                 <X size={14} strokeWidth={2} />
               </button>
@@ -2673,10 +2811,26 @@ export function PdfViewer() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setNoteDialogOpen(false)}
+                  onClick={cancelHighlightNoteEdit}
                   className="rounded-xl px-3 py-2 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high"
                 >
-                  닫기
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestRecordDelete({ highlights: [selectedHighlight] })}
+                  disabled={noteSaving || annotationSyncing}
+                  className="rounded-xl px-3 py-2 text-xs font-semibold text-error transition-colors hover:bg-error-container/40 disabled:opacity-50"
+                >
+                  기록 삭제
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraftNote('')}
+                  disabled={noteSaving || annotationSyncing || !draftNote}
+                  className="rounded-xl px-3 py-2 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high disabled:opacity-50"
+                >
+                  메모 지우기
                 </button>
                 <button
                   onClick={() => void handleSaveNote()}
@@ -2707,6 +2861,24 @@ export function PdfViewer() {
         onClose={closeVisualRegionDialog}
         onSave={(kind, memo) => void handleSaveVisualRegion(kind, memo)}
       />
+      {pendingRecordDelete?.pdfPath === activePdfPath && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 px-4 py-6" role="presentation">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="reader-delete-title" aria-describedby="reader-delete-description" className="w-full max-w-sm rounded-2xl border border-outline-variant/25 bg-surface-container-lowest p-5 shadow-ambient">
+            <h2 id="reader-delete-title" className="text-sm font-bold text-on-surface">PDF 기록 삭제</h2>
+            <p id="reader-delete-description" className="mt-2 text-xs leading-5 text-on-surface-variant">
+              {pendingRecordDelete.highlights.length + pendingRecordDelete.visualRegions.length}개 기록을 삭제할까요? 삭제 후 잠시 동안 되돌릴 수 있습니다. PDF 원본 파일은 그대로 보존됩니다.
+            </p>
+            <ul className="mt-3 max-h-32 overflow-auto rounded-lg bg-surface-container px-3 py-2 text-[10px] leading-5 text-on-surface-variant">
+              {pendingRecordDelete.highlights.map((item) => <li key={`highlight:${item.annotationId || item.id}`}>하이라이트 · p.{item.page} · {item.text.slice(0, 80)}</li>)}
+              {pendingRecordDelete.visualRegions.map((item) => <li key={`region:${item.id}`}>영역 메모 · p.{item.page} · {item.memo.slice(0, 80) || '메모 없음'}</li>)}
+            </ul>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" disabled={recordDeleteSaving} onClick={() => setPendingRecordDelete(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-on-surface-variant hover:bg-surface-container disabled:opacity-50">취소</button>
+              <button type="button" disabled={recordDeleteSaving} onClick={() => void confirmRecordDelete()} className="rounded-lg bg-error-container px-3 py-2 text-xs font-bold text-error disabled:opacity-50">{recordDeleteSaving ? '처리 중…' : '삭제'}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <KnowledgePromotionDialog
         candidate={knowledgePromotionCandidate}
         onClose={() => setKnowledgePromotionCandidate(null)}

@@ -46,4 +46,28 @@ describe('knowledge v1 migration rollback', () => {
     const migrated = JSON.parse(await readFile(path.join(root, '.annot', 'knowledge-store.json'), 'utf8')) as { version: number };
     expect(migrated.version).toBe(2);
   });
+
+  test('preserves native folder metadata through an unrelated legacy write', async () => {
+    const file = path.join(root, '.annot', 'knowledge-store.json');
+    const fixture = {
+      version: 2,
+      noteFolders: [
+        { id: 'folder-parent', name: '부모', parentId: null },
+        { id: 'folder-child', name: '자식', parentId: 'folder-parent' },
+      ],
+      notes: [{ id: 'placed-note', rawText: '원문', title: '메모', folderId: 'folder-child' }],
+      topics: [], reviews: [], conflicts: [],
+    };
+    await writeFile(file, JSON.stringify(fixture), 'utf8');
+    const loaded = await store.getKnowledgeSnapshot();
+    expect(loaded.noteFolders).toEqual(fixture.noteFolders);
+    expect(loaded.notes[0].folderId).toBe('folder-child');
+    await store.setKnowledgeNoteTrashed('placed-note', true);
+    const reopened = await store.getKnowledgeSnapshot({ includeTrashed: true });
+    expect(reopened.noteFolders).toEqual(fixture.noteFolders);
+    expect(reopened.notes[0].folderId).toBe('folder-child');
+    const written = JSON.parse(await readFile(file, 'utf8')) as typeof fixture;
+    expect(written.noteFolders).toEqual(fixture.noteFolders);
+    expect(written.notes[0].folderId).toBe('folder-child');
+  });
 });

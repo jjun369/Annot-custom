@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { getWorkspaceRoot } from '@/lib/annot-sessions';
-import { captureKnowledgeNotes, getKnowledgeSnapshot, hashKnowledgeText } from '@/lib/knowledge-store';
+import { captureKnowledgeNotes, getKnowledgeSnapshot, hashKnowledgeText, normalizeKnowledgeProvenance, normalizeKnowledgeSourceAnchors } from '@/lib/knowledge-store';
 import { displayMemoTitle, memoDetail, readStudioSearchInputs, updateStudioSource } from '@/lib/sources-studio';
 import { serializeNotes } from '@/lib/note-write';
 
@@ -82,7 +82,9 @@ export async function POST(request: Request) {
         title:name, text, tags, session:typeof session === 'string' ? session.slice(0,100) : undefined });
       return Response.json({source, duplicate:false});
     }
-    const result = await captureKnowledgeNotes([{text, title:name, initialTags:tags, requestId:'memo:' + body.id, sourceName:'개인 메모'}]);
+    const sourceAnchors = normalizeKnowledgeSourceAnchors(body.sourceAnchors);
+    const provenance = normalizeKnowledgeProvenance(body.provenance);
+    const result = await captureKnowledgeNotes([{text, title:name, initialTags:tags, requestId:'memo:' + body.id, sourceName:provenance?.kind === 'ai_inference' ? 'AI 답변' : '개인 메모', sourceAnchors, provenance}]);
     if (result.duplicates[0]?.trashed) return fail('같은 메모가 휴지통에 있습니다. 먼저 복원해 주세요.', 409);
     const detail = await memoDetail(result.captured[0]?.id ?? result.duplicates[0].existingNoteId);
     if (!detail) return fail('저장 결과를 다시 확인해 주세요.', 409);

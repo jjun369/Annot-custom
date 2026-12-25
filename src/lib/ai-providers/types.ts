@@ -12,6 +12,8 @@ export interface ProviderModel {
   display_name?: string;
   default_reasoning_level?: ReasoningEffort;
   supported_reasoning_levels?: ProviderReasoningLevel[];
+  catalog_status?: 'confirmed' | 'unconfirmed';
+  catalog_source?: 'account' | 'desktop_cache';
 }
 
 export interface ProviderStatus {

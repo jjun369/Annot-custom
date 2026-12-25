@@ -1,8 +1,8 @@
 # PageDock
 
-## Windows Native Preview 0.12.0
+## Windows Native Preview 0.14.0 (로컬 빌드)
 
-The standalone test installer embeds React and Rust. Node.js is a build dependency only. Run npm ci and npm run build:desktop with a Windows x64 Rust toolchain and WebView2. This preview has incomplete feature coverage and a separate installer identity.
+The standalone local installer embeds React and Rust. This version adds hierarchical memo folders, folder-map navigation, and folder selection when creating or moving notes. Reader questions default to general knowledge. Choose current PDF or page reading to let Codex inspect registered PDF text; SideChat requires a separate reading checkbox. Image only pages are unsupported. PDF conversations can move to a dedicated Tauri window and return with the same session, draft, and citation. PDF and independent SideChat answers can open nested quoted follow-up branches and save an answer as a reviewed Knowledge memo. Node.js is a build dependency only. Public release status is separate from this local build. Native feature coverage is still incomplete, and this app keeps a separate installer identity and data folder.
 
 [지원 범위와 확인한 동작](docs/NATIVE_PREVIEW_KO.md)
 
@@ -66,9 +66,11 @@ Electron에서 **PDF를 포함한 전체 ZIP**을 만든 뒤 Electron을 종료�
 ## PDF 공부 루프
 
 - PDF 문장을 선택하면 `중요` / `이해 필요` / `AI 설명` / `메모` 중 하나를 바로 고릅니다. `더보기`에는 개념·정의, 외울 것, 질문 표시, 복습·빈칸 카드, 업무 후속, 선택 영역 번역이 정리되어 있습니다. `질문으로 표시`는 미해결 학습 기록이고, `AI 설명`은 원문 위치를 연결한 실제 AI 요청입니다.
+- 선택 영역의 `더보기 → 사이드채팅에 보내기`는 독립 SideChat 창을 열고 선택 원문과 PDF 문서 ID·페이지·영역을 질문 초안에 연결합니다. 질문은 사용자가 직접 전송합니다.
 - 중요·개념/정의·외울 것·질문·이해 필요는 기존 PDF 주석 색상과 호환되는 PageDock 공부 의미입니다. `이해 필요`와 `질문`은 사용자가 직접 `이해 완료`로 바꿀 때까지 미해결로 남습니다. 읽는 순간의 행동은 `이해 필요`이고, Library와 기록 목록에서는 같은 미해결 항목을 `다시 볼 것`으로 보여 줍니다.
 - AI 설명은 선택한 PDF·페이지·문장 위치에 연결됩니다. 대화의 `p.N · 선택 영역` 표시를 누르면 원문으로 돌아가며, PDF를 다시 열면 해당 위치에 작은 대화 표시가 나타납니다.
 - 선택 원문에 연결된 AI 답변에서는 `다른 관점 보기`로 DeepSeek 웹에 같은 발췌와 질문을 직접 확인할 수 있습니다. PageDock은 내용을 자동 전송하거나 DeepSeek 웹 답변을 읽지 않습니다. 사용자가 직접 복사·전송하고 답변을 붙여넣으면, 현재 대화 안에서 두 답변을 나란히 비교합니다. DeepSeek 웹 로그인 정보는 별도 웹 세션에만 남으며 PageDock은 비밀번호·쿠키·토큰을 읽거나 백업하지 않습니다.
+- PDF 질문 입력 옆의 `창으로 질문`은 같은 PDF 대화를 전용 창으로 옮깁니다. Reader와 창 중 한 곳에서만 입력하며, `Reader로 돌아가기` 또는 창 닫기로 초안과 인용을 되돌립니다. 답변에서 `이 부분 질문`이나 `답변 질문`을 골라 해당 답변에만 연결된 이어진 질문을 열 수 있습니다. 독립 SideChat의 이어진 질문은 그 별도 세션 안에만 저장됩니다.
 - 하이라이트와 AI 답변은 `지식 후보로 보내기`로 기존 Knowledge 수집함에 보낼 수 있습니다. `문헌 주장`·`업무 관찰`·`개인 가설`·`AI 추론` 중 출처 유형을 직접 확인하며, 원문 앵커와 등록일을 보존합니다. 이는 진실 판정이나 자동 위키 반영이 아닙니다.
 - 선택 문장이나 원문 위치가 있는 AI 답변은 직접 편집 가능한 복습 카드로 저장할 수 있습니다. PDF 선택문에서는 원문의 짧은 한 구를 직접 가린 빈칸 카드도 만들 수 있습니다. 현재 PDF의 `오늘 복습`에서 답을 가린 뒤 `다시`(내일) 또는 `기억함`(3일 뒤)을 표시하고 언제든 정확한 원문으로 돌아갑니다.
 - Reader의 `기록 보기`는 문서 도구 더보기에서 열며, PDF 너비나 위치를 바꾸지 않는 오른쪽 오버레이 서랍입니다. `읽기` / `업무` / `영역`에서 같은 원문으로 바로 돌아갑니다. 이해 필요를 새로 저장하면 조용한 `다시 볼 것 보기` 링크로 해당 필터를 곧바로 열 수 있습니다. 업무 관련 PDF라면 `더보기`의 업무 후속에서 `Finding`(우리 업무에 주는 의미), `Verify`(추가 확인), `Discuss`(회의 논의), `Try`(검토·실험)를 원문 하이라이트에 붙일 수 있습니다. 기존 하이라이트 기록에서도 footer의 `AI에게 묻기`로 다시 질문할 수 있습니다.

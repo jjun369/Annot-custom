@@ -8,6 +8,12 @@ The user continuously writes loose Korean/English technical notes in ordinary te
 
 The user is a reviewer, not a classifier. Ordinary capture must not require a title, tag, folder, or ontology. When a Reader highlight, AI answer, or a deliberately labelled direct note enters the inbox, a single provenance class is allowed because its origin needs to remain visible later; it is not an authority score or a taxonomy.
 
+## Optional organization in Native Preview
+
+The Notes workspace lets readers create nested folders, view a branch together with its descendants, and move existing memos without editing the text. A visual map uses those same parent links. It creates no additional copy of a memo. New notes can be saved without a folder and collected later from 미분류. Tags remain available across folders. Folder selection is independent of provenance, wiki approval and the device-local folder used for importing text files.
+
+The native storage contract is documented in [Data model](../DATA_MODEL.md#native-note-folders). See the [Korean guide](../KNOWLEDGE_USER_GUIDE_KO.md) for the user workflow.
+
 ## Primary flow
 
 1. Paste text or drop multiple `.txt`, `.md`, or `.markdown` files into the inbox. Direct manual notes default to `general_note` and may optionally be marked as `personal_hypothesis`, `work_observation`, `literature_claim`, `learned_from_others`, or `practical_knowhow`. A deliberately selected PNG/JPEG diagram, screenshot, or photo (up to 10 MB) may accompany a short explanation as one local image memo.
@@ -33,6 +39,10 @@ Do not weaken this check to generic Codex authentication. Generic authentication
 OAuth removes direct API-key setup and API-key billing. It does not make processing local. The UI must continue to state that the selected source note and candidate topic excerpts are sent to OpenAI through Codex.
 
 Authentication status is demand-driven rather than polled. Check on knowledge-page entry, explicit refresh, reconnect completion, and authoritatively before each AI run. A generic error must never call logout or discard the last known good UI state; it changes the display to `연결 확인 필요` and keeps local knowledge features available.
+
+## Selected-note Markdown export
+
+The Knowledge page can merge explicitly selected source notes into one Markdown file for manual external use. The user can narrow the selection by tags and topics. Notes marked `sensitive` or `confidential` are excluded even when selected. Preview uses the latest saved Studio title/body overlay, reports excluded counts, and omits internal IDs and file paths from generated headers. Save rereads the sources and checks the preview hash; a changed note requires a new preview. The UI reminds the user to inspect the file for sensitive text before uploading it to an external AI service. This export is a derived `.md` convenience file, never a portable full Library backup.
 
 ## Storage and migration
 

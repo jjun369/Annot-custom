@@ -13,6 +13,13 @@ fn list(root: &Path, f: &str) -> Result<Vec<Value>> {
     let v = read_json(&file(root, f)?, json!([]))?;
     v.as_array().cloned().ok_or("세션 파일 형식 오류".into())
 }
+fn items(value: &Value, key: &str) -> Vec<Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
 pub(super) fn save(root: &Path, f: &str, arr: &Vec<Value>) -> Result<()> {
     write_json(&file(root, f)?, &json!(arr))
 }
@@ -113,6 +120,30 @@ fn update(root: &Path, f: &str, sid: &str, mut a: Vec<Value>, i: usize) -> Resul
     save(root, f, &a)?;
     Ok(s)
 }
+fn valid_side_chat_source(source: &Value) -> bool {
+    let scope = strv(&source["scope"]);
+    let page = source["page"].as_u64().is_some_and(|page| page > 0);
+    if strv(&source["id"]).trim().is_empty()
+        || !matches!(scope, "selection" | "page" | "pdf")
+        || source["rects"]
+            .as_array()
+            .is_some_and(|rects| rects.len() > 128)
+    {
+        return false;
+    }
+    match scope {
+        "selection" => {
+            page && !strv(&source["text"]).trim().is_empty()
+                && strv(&source["text"]).chars().count() <= 12_000
+                && source["rects"]
+                    .as_array()
+                    .is_some_and(|rects| !rects.is_empty())
+        }
+        "page" => page,
+        "pdf" => true,
+        _ => false,
+    }
+}
 pub(super) fn handle(req: &Request) -> Result<Reply> {
     if req.path == "/api/sessions/export" && req.method == "POST" {
         return export_session(&req.root, &body(req)?);
@@ -139,6 +170,142 @@ pub(super) fn handle(req: &Request) -> Result<Reply> {
         return Err("folderPath가 필요합니다.".into());
     }
     let v = match req.path.as_str() {
+        "/api/sessions/follow-ups/draft" if req.method == "POST" => {
+            let sid = strv(&b["sessionId"]);
+            let tid = strv(&b["threadId"]);
+            let draft = strv(&b["draft"]);
+            let owner_id = strv(&b["ownerId"]);
+            let action = strv(&b["action"]);
+            if sid.is_empty()
+                || tid.is_empty()
+                || owner_id.chars().count() < 8
+                || owner_id.chars().count() > 200
+                || !matches!(action, "claim" | "save" | "release")
+                || draft.chars().count() > 20_000
+            {
+                return Ok(Reply::error(400, "질문 초안을 확인해 주세요."));
+            }
+            let (mut all, index) = get(root, f, sid)?;
+            let Some(item) = all[index]["followUpThreads"]
+                .as_array_mut()
+                .and_then(|threads| threads.iter_mut().find(|t| t["id"] == tid))
+            else {
+                return Ok(Reply::error(404, "이어진 질문을 찾을 수 없습니다."));
+            };
+            match action {
+                // Claiming the same branch in another WebView transfers edit ownership.
+                "claim" => item["draftOwnerId"] = json!(owner_id),
+                "save" => {
+                    if item["draftOwnerId"] != owner_id {
+                        return Ok(Reply::error(
+                            409,
+                            "이 갈래 초안이 다른 창에서 열렸습니다. 다시 열어 주세요.",
+                        ));
+                    }
+                    item["draft"] = json!(draft);
+                }
+                "release" => {
+                    if item["draftOwnerId"] == owner_id {
+                        item.as_object_mut()
+                            .ok_or("이어진 질문 형식 오류")?
+                            .remove("draftOwnerId");
+                    }
+                }
+                _ => unreachable!(),
+            }
+            let saved = update(root, f, sid, all, index)?;
+            json!({"session":saved})
+        }
+        "/api/sessions/follow-ups" if req.method == "POST" => {
+            let sid = strv(&b["sessionId"]);
+            let parent_id = strv(&b["parentMessageId"]);
+            let parent_thread_id = strv(&b["parentThreadId"]);
+            let quote = strv(&b["quote"]).trim();
+            if sid.is_empty()
+                || parent_id.is_empty()
+                || quote.is_empty()
+                || quote.chars().count() > 12_000
+            {
+                return Ok(Reply::error(400, "인용할 답변을 확인해 주세요."));
+            }
+            let (mut all, index) = get(root, f, sid)?;
+            if !matches!(all[index]["sessionKind"].as_str(), Some("pdf" | "sidechat")) {
+                return Ok(Reply::error(
+                    400,
+                    "PDF 또는 사이드채팅에서만 이어서 질문할 수 있습니다.",
+                ));
+            }
+            let parent = if parent_thread_id.is_empty() {
+                items(&all[index], "messages")
+                    .iter()
+                    .find(|m| m["id"] == parent_id && m["role"] == "assistant")
+                    .cloned()
+            } else {
+                items(&all[index], "followUpThreads")
+                    .iter()
+                    .find(|t| t["id"] == parent_thread_id)
+                    .and_then(|t| {
+                        items(t, "messages")
+                            .iter()
+                            .find(|m| m["id"] == parent_id && m["role"] == "assistant")
+                            .cloned()
+                    })
+            };
+            let Some(parent) = parent else {
+                return Ok(Reply::error(404, "인용한 답변을 찾을 수 없습니다."));
+            };
+            let parent_question_id = strv(&parent["replyToMessageId"]);
+            if parent_question_id.is_empty() {
+                return Ok(Reply::error(400, "답변에 연결된 질문을 찾을 수 없습니다."));
+            }
+            let parent_source = if !parent["sourceContext"].is_null() {
+                parent["sourceContext"].clone()
+            } else if parent_thread_id.is_empty() {
+                items(&all[index], "messages")
+                    .iter()
+                    .find(|m| m["id"] == parent_question_id)
+                    .map(|m| m["sourceContext"].clone())
+                    .unwrap_or(Value::Null)
+            } else {
+                items(&all[index], "followUpThreads")
+                    .iter()
+                    .find(|t| t["id"] == parent_thread_id)
+                    .and_then(|t| {
+                        items(t, "messages")
+                            .into_iter()
+                            .find(|m| m["id"] == parent_question_id)
+                    })
+                    .map(|m| m["sourceContext"].clone())
+                    .unwrap_or(Value::Null)
+            };
+            if !parent_source.is_null() && !valid_side_chat_source(&parent_source) {
+                return Ok(Reply::error(400, "원문 연결 정보가 올바르지 않습니다."));
+            }
+            let thread_id = id();
+            let mut thread = json!({"id":thread_id,"parentMessageId":parent_id,
+                "parentQuestionMessageId":parent_question_id,"quote":quote,"createdAt":now(),"updatedAt":now(),"messages":[]});
+            if !parent_thread_id.is_empty() {
+                thread["parentThreadId"] = json!(parent_thread_id);
+            }
+            if !parent_source.is_null() {
+                thread["sourceContext"] = parent_source;
+            }
+            if !all[index]["followUpThreads"].is_array() {
+                all[index]["followUpThreads"] = json!([]);
+            }
+            let threads = all[index]["followUpThreads"]
+                .as_array_mut()
+                .ok_or("이어진 질문 저장 형식 오류")?;
+            if threads.len() >= 500 {
+                return Ok(Reply::error(
+                    413,
+                    "이어진 질문 수가 저장 한도를 넘었습니다.",
+                ));
+            }
+            threads.push(thread.clone());
+            let saved = update(root, f, sid, all, index)?;
+            json!({"thread":thread,"session":saved})
+        }
         "/api/sessions" if req.method == "GET" => {
             let a = list(root, f)?;
             if !q("sessionId").is_empty() {
@@ -212,23 +379,41 @@ pub(super) fn handle(req: &Request) -> Result<Reply> {
             if prompt.is_empty() {
                 return Err("질문이 필요합니다.".into());
             }
+            let source = b.get("sourceContext").filter(|source| !source.is_null());
+            if source.is_some_and(|source| !valid_side_chat_source(source)) {
+                return Ok(Reply::error(400, "원문 연결 정보가 올바르지 않습니다."));
+            }
+            let source_pdf_path = match b["sourcePdfPath"]
+                .as_str()
+                .filter(|path| !path.trim().is_empty())
+            {
+                Some(path) => Some(rel(path)?),
+                None => None,
+            };
             let rid = if strv(&b["requestId"]).is_empty() {
                 id()
             } else {
+                if strv(&b["requestId"]).chars().count() > 200 {
+                    return Ok(Reply::error(400, "질문 요청 ID가 너무 깁니다."));
+                }
                 strv(&b["requestId"]).into()
             };
             let msgs = a[i]["messages"].as_array_mut().ok_or("메시지 형식 오류")?;
             let m = if let Some(m) = msgs.iter().find(|m| m["sideChatQuestionRequestId"] == rid) {
-                if m["content"] != prompt || m.get("sourceContext") != b.get("sourceContext") {
+                if m["content"] != prompt
+                    || m.get("sourceContext") != source
+                    || m["sourcePdfPath"].as_str() != source_pdf_path.as_deref()
+                {
                     return Ok(Reply::error(409, "같은 요청 ID에 다른 질문이 있습니다."));
                 }
                 m.clone()
             } else {
                 let mut m = json!({"id":format!("u-sidechat-{}",rid),"role":"user","content":prompt,"timestamp":now(),"sideChatQuestionRequestId":rid});
-                for k in ["sourceContext", "sourcePdfPath"] {
-                    if let Some(x) = b.get(k) {
-                        m[k] = x.clone();
-                    }
+                if let Some(source) = source {
+                    m["sourceContext"] = source.clone();
+                }
+                if let Some(path) = source_pdf_path {
+                    m["sourcePdfPath"] = json!(path);
                 }
                 msgs.push(m.clone());
                 m

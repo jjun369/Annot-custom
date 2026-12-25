@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Send, Sparkles, Loader2, ChevronDown, X, CheckCircle2, AlertCircle, FileDown, RefreshCw, MapPin, Layers3, BookOpenText } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import { Send, Sparkles, Loader2, ChevronDown, X, CheckCircle2, AlertCircle, FileDown, RefreshCw, MapPin, Layers3, BookOpenText, ExternalLink } from 'lucide-react';
 import { ChatMarkdown } from '@/components/workspace/ChatMarkdown';
+import { AnswerMemoPreview, FollowUpAnswerActions, isMemoSaveCommand, type AnswerMemoSeed } from '@/components/chat/FollowUpThreadPanel';
 import { DEFAULT_AI_PROVIDER } from '@/lib/ai-providers/config';
 import { AUTO_MODEL_ID, getAutoModelLabel, normalizeModelPreference } from '@/lib/ai-providers/model-policy';
 import {
@@ -32,21 +33,10 @@ import { shouldSubmitChatOnEnter } from '@/lib/chat-keyboard';
 import { buildKnowledgeSourceReaderUrl } from '@/lib/knowledge-retrieval';
 import { studioDraftHrefFromRecordId } from '@/lib/studio-draft-search';
 import { recordOriginForDisplay, recordProvenanceForDisplay } from '@/lib/record-display';
+import type { ProviderModel } from '@/lib/ai-providers/types';
+import { canReadChatPdf } from '@/lib/pdf-chat-scope';
 
 const MAX_INPUT_HEIGHT = 180;
-const FALLBACK_CODEX_REASONING_LEVELS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-
-interface AvailableModel {
-  id: string;
-  owned_by: string;
-  created: number;
-  display_name?: string;
-  default_reasoning_level?: ReasoningEffort;
-  supported_reasoning_levels?: Array<{
-    effort: ReasoningEffort;
-    description?: string;
-  }>;
-}
 
 interface ToolUseEvent {
   type: 'tool_use';
@@ -76,6 +66,9 @@ interface FinalEvent {
   type: 'final';
   content?: string;
   model?: string;
+  reasoningEffort?: ReasoningEffort;
+  modelSource?: 'response' | 'resolved_request';
+  reasoningEffortSource?: 'response' | 'resolved_request';
   provider?: AIProvider;
   session?: Session;
 }
@@ -96,6 +89,30 @@ type ChatStreamEvent =
 type SummaryStatus = 'idle' | 'generating' | 'saved' | 'error';
 type RecordSearchCoverage = { incomplete: boolean; recordScanLimitReached: boolean; documentListFailed: boolean; scannedRecordCount: number; scannedDocumentCount: number; totalDocumentCount: number; unscannedDocumentCount: number; unavailableDocumentCount: number; failedDocumentCount: number; matchingRecordCount: number; candidateLimitReached: boolean; resultLimitReached: boolean };
 type RecordSearchSnapshot = ChatRecordContextSnapshot & { searchStatus?: RecordSearchCoverage };
+
+function MaybeFollowUpAnswerActions({
+  enabled,
+  folderPath,
+  sessionId,
+  parentMessage,
+  sourceContext,
+  onMoveToPopout,
+  onSaved,
+  children,
+}: {
+  enabled: boolean;
+  folderPath: string;
+  sessionId: string;
+  parentMessage: ChatMessage;
+  sourceContext?: ChatSourceContext;
+  onMoveToPopout: (handoff: { sessionId: string; threadId: string; parentMessageId: string }) => void;
+  onSaved: () => void;
+  children: ReactNode;
+}) {
+  if (!enabled) return <>{children}</>;
+  return <FollowUpAnswerActions folderPath={folderPath} sessionId={sessionId} parentMessage={parentMessage}
+    sourceContext={sourceContext} onMoveToPopout={onMoveToPopout} onSaved={onSaved}>{children}</FollowUpAnswerActions>;
+}
 
 interface SendPromptOptions {
   prompt: string;
@@ -141,7 +158,7 @@ function createDefaultSessionUiState(): SessionUiState {
   };
 }
 
-export function ChatPanel() {
+export function ChatPanel({ pdfChatWindowMode = false }: { pdfChatWindowMode?: boolean }) {
   const { notify } = useFeedback();
   const {
     activeSessionFolder,
@@ -166,10 +183,10 @@ export function ChatPanel() {
   const [isLoading, setIsLoading] = useState(false);
   const [sessionLoading, setSessionLoading] = useState(false);
   const [, setSessionUiMap] = useState<Record<string, SessionUiState>>({});
-  const [models, setModels] = useState<AvailableModel[]>([]);
+  const [models, setModels] = useState<ProviderModel[]>([]);
+  const [modelsError, setModelsError] = useState('');
   const [selectedModel, setSelectedModel] = useState(AUTO_MODEL_ID);
   const [selectedReasoningEffort, setSelectedReasoningEffort] = useState<ReasoningEffort>(readStoredReasoningEffort());
-  const [customModel, setCustomModel] = useState('');
   const [selectedProvider, setSelectedProvider] = useState<AIProvider>(readStoredAIProvider());
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -180,8 +197,13 @@ export function ChatPanel() {
   const [summaryStatusMessage, setSummaryStatusMessage] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
   const [summaryExportOpen, setSummaryExportOpen] = useState(false);
+  const [memoPreviewSeed, setMemoPreviewSeed] = useState<AnswerMemoSeed | null>(null);
   const [chatFontSize, setChatFontSize] = useState(DEFAULT_CHAT_FONT_SIZE);
-  const [pdfScope, setPdfScope] = useState<'pdf' | 'page'>('pdf');
+  const pdfScopeKey = JSON.stringify([activeSessionKind, activePdf?.documentId, activeSessionPdfPath || activePdf?.path]);
+  const [pdfScopeChoice, setPdfScopeChoice] = useState<{ key: string; scope: 'pdf' | 'page' | 'general' }>({ key: pdfScopeKey, scope: 'general' });
+  if (pdfScopeChoice.key !== pdfScopeKey) setPdfScopeChoice({ key: pdfScopeKey, scope: 'general' });
+  const pdfScope = pdfScopeChoice.key === pdfScopeKey ? pdfScopeChoice.scope : 'general';
+  const setPdfScope = (scope: 'pdf' | 'page' | 'general') => setPdfScopeChoice({ key: pdfScopeKey, scope });
   const [recordLookupEnabled, setRecordLookupEnabled] = useState(false);
   const [recordLookupScope, setRecordLookupScope] = useState<'document' | 'library'>('document');
   const [recordPreview, setRecordPreview] = useState<ChatRecordContextSnapshot | null>(null);
@@ -193,6 +215,12 @@ export function ChatPanel() {
   const [recordPreviewHash, setRecordPreviewHash] = useState('');
   const recordSearchEpochRef = useRef(0);
   const [composerSelectionSourceContext, setComposerSelectionSourceContext] = useState<ChatSourceContext | undefined>();
+  const [pendingSelectionCandidate, setPendingSelectionCandidate] = useState<ChatSourceContext | null>(null);
+  const [confirmSelectionReplacement, setConfirmSelectionReplacement] = useState(false);
+  const [pendingSelectionPopout, setPendingSelectionPopout] = useState(false);
+  const [pdfChatOwnerState, setPdfChatOwnerState] = useState<DesktopPdfChatState | null>(null);
+  const [pdfChatPopoutPending, setPdfChatPopoutPending] = useState(false);
+  const pendingTransferIdsRef = useRef<Set<string>>(new Set());
   const [deepSeekDirectComposer, setDeepSeekDirectComposer] = useState(false);
   const [knowledgePromotionCandidate, setKnowledgePromotionCandidate] = useState<KnowledgePromotionCandidate | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -202,6 +230,7 @@ export function ChatPanel() {
   const activeSessionIdRef = useRef<string | null>(null);
   const sessionUiMapRef = useRef<Record<string, SessionUiState>>({});
   const pendingRequestIdsRef = useRef<Set<string>>(new Set());
+  const modelFetchEpochRef = useRef(0);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const sendPromptRef = useRef<(options: SendPromptOptions) => Promise<void>>(async () => undefined);
   const ensureSessionIdRef = useRef<() => Promise<string>>(async () => { throw new Error('대화를 준비하지 못했습니다.'); });
@@ -264,16 +293,19 @@ export function ChatPanel() {
     return count;
   }, [messages]);
   const selectedModelConfig = useMemo(
-    () => models.find((model) => model.id === selectedModel),
+    () => models.find((model) => model.id === selectedModel)
+      ?? (selectedModel === AUTO_MODEL_ID ? models[0] : undefined),
     [models, selectedModel],
   );
   const reasoningLevels = useMemo(() => {
     if (selectedProvider !== 'codex') return [];
-    const catalogLevels = selectedModelConfig?.supported_reasoning_levels
+    return selectedModelConfig?.supported_reasoning_levels
       ?.map((level) => level.effort)
       .filter((effort) => effort !== AUTO_REASONING_EFFORT) ?? [];
-    return catalogLevels.length > 0 ? catalogLevels : FALLBACK_CODEX_REASONING_LEVELS;
   }, [selectedModelConfig, selectedProvider]);
+  const selectedModelMissing = Boolean(
+    selectedModel && selectedModel !== AUTO_MODEL_ID && !models.some((model) => model.id === selectedModel && model.catalog_status !== 'unconfirmed'),
+  );
   const defaultReasoningLabel = selectedModelConfig?.default_reasoning_level
     ? getReasoningEffortLabel(selectedModelConfig.default_reasoning_level)
     : null;
@@ -606,25 +638,27 @@ export function ChatPanel() {
   }, []);
 
   const fetchModels = async (provider: AIProvider) => {
+    const epoch = ++modelFetchEpochRef.current;
     setModelsLoading(true);
+    setModels([]);
+    setModelsError('');
     try {
       const params = new URLSearchParams({ provider });
-      const res = await fetch(`/api/models?${params.toString()}`);
-      const data = await res.json();
-      if (data.models?.length > 0) {
-        setModels(data.models);
-        setSelectedModel((currentSelectedModel) => {
-          if (data.models.some((model: AvailableModel) => model.id === currentSelectedModel)) {
-            return currentSelectedModel;
-          }
-          return data.models[0].id;
-        });
-      } else {
-        setModels([]);
-        setSelectedModel('');
+      const res = await fetch(`/api/models?${params.toString()}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => null) as { models?: ProviderModel[]; error?: string } | null;
+      if (!res.ok || !Array.isArray(data?.models) || data.models.length === 0) {
+        throw new Error(data?.error || '계정 모델 목록을 가져오지 못했습니다. 새로고침해 주세요.');
       }
-    } catch { /* fallback */ }
-    finally { setModelsLoading(false); }
+      if (epoch !== modelFetchEpochRef.current) return;
+      setModels(data.models.filter((model) => typeof model?.id === 'string' && model.id.trim()));
+      setModelsError('');
+    } catch (error) {
+      if (epoch === modelFetchEpochRef.current) {
+        setModelsError(error instanceof Error ? error.message : '계정 모델 목록을 가져오지 못했습니다.');
+      }
+    } finally {
+      if (epoch === modelFetchEpochRef.current) setModelsLoading(false);
+    }
   };
 
   const ensureSessionId = async (): Promise<string> => {
@@ -680,6 +714,114 @@ export function ChatPanel() {
     return data.id as string;
   };
   ensureSessionIdRef.current = ensureSessionId;
+
+  const openPdfChatWindow = useCallback(async (
+    sourceContext: ChatSourceContext | undefined = composerSelectionSourceContext,
+    draftInput = input,
+  ) => {
+    const bridge = window.pageDockDesktop?.pdfChat;
+    if (!bridge || activeSessionKind !== 'pdf' || !activeSessionFolder || !(activeSessionPdfPath || activePdf?.path)) {
+      notify('PDF 질문창을 열 수 없습니다.', 'error');
+      return;
+    }
+    setPdfChatPopoutPending(true);
+    try {
+      const sessionId = await ensureSessionIdRef.current();
+      const currentState = await bridge.getState(sessionId);
+      const transfer = currentState.composerOwner === 'popup'
+        ? undefined
+        : { composer: { input: draftInput, ...(sourceContext ? { sourceContext } : {}) } };
+      const result = await bridge.open({ sessionId, documentId: activePdf?.documentId }, transfer);
+      setPdfChatOwnerState(result.state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'PDF 질문창을 열지 못했습니다.', 'error');
+    } finally {
+      setPdfChatPopoutPending(false);
+    }
+  }, [activePdf?.documentId, activePdf?.path, activeSessionFolder, activeSessionKind, activeSessionPdfPath, composerSelectionSourceContext, input, notify]);
+
+  const applyPdfChatTransfer = async (state: DesktopPdfChatState) => {
+    if (!state.transferId || state.sessionId !== activeSessionIdRef.current || pendingTransferIdsRef.current.has(state.transferId)) return;
+    const bridge = window.pageDockDesktop?.pdfChat;
+    if (!bridge) return;
+    pendingTransferIdsRef.current.add(state.transferId);
+    try {
+      const transfer = await bridge.takeTransfer(state.sessionId, state.transferId);
+      if (!transfer?.composer || state.sessionId !== activeSessionIdRef.current) return;
+      setInput(transfer.composer.input);
+      setComposerSelectionSourceContext(transfer.composer.sourceContext);
+      setDeepSeekDirectComposer(false);
+      setPdfChatOwnerState(state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '질문 초안을 돌려받지 못했습니다.', 'error');
+    } finally {
+      pendingTransferIdsRef.current.delete(state.transferId);
+    }
+  };
+  const applyPdfChatTransferRef = useRef(applyPdfChatTransfer);
+  applyPdfChatTransferRef.current = applyPdfChatTransfer;
+
+  useEffect(() => {
+    const bridge = window.pageDockDesktop?.pdfChat;
+    if (!bridge || activeSessionKind !== 'pdf' || !activeSessionId) {
+      setPdfChatOwnerState(null);
+      return;
+    }
+    let cancelled = false;
+    const acceptState = (nextState: DesktopPdfChatState) => {
+      if (cancelled || nextState.sessionId !== activeSessionIdRef.current) return;
+      setPdfChatOwnerState(nextState);
+      if (nextState.composerOwner === 'main' && nextState.transferId) {
+        void applyPdfChatTransferRef.current(nextState);
+      }
+    };
+    const offState = bridge.onStateChanged(acceptState);
+    const offReturn = bridge.onReturn(acceptState);
+    void bridge.getState(activeSessionId).then(acceptState).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      offState();
+      offReturn();
+    };
+  }, [activeSessionId, activeSessionKind]);
+
+  useEffect(() => {
+    if (!pdfChatWindowMode) return;
+    const bridge = window.pageDockDesktop?.pdfChat;
+    if (!bridge) return;
+    let cancelled = false;
+    void bridge.getBootstrap().then((bootstrap) => {
+      if (cancelled || !bootstrap || bootstrap.sessionId !== activeSessionId) return;
+      setPdfChatOwnerState(bootstrap.state);
+      return bridge.takeTransfer(bootstrap.sessionId, bootstrap.state.transferId).then((transfer) => {
+        if (cancelled || !transfer?.composer) return;
+        setInput(transfer.composer.input);
+        setComposerSelectionSourceContext(transfer.composer.sourceContext);
+      });
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [activeSessionId, pdfChatWindowMode]);
+
+  useEffect(() => {
+    if (!pdfChatWindowMode) return;
+    const bridge = window.pageDockDesktop?.pdfChat;
+    if (!bridge) return;
+    const returnToReader = () => {
+      if (!pdfChatOwnerState || pdfChatOwnerState.composerOwner !== 'popup' || pdfChatOwnerState.sessionId !== activeSessionId) return;
+      if (isLoading) {
+        notify('답변이 끝난 뒤 Reader로 돌아와 주세요.', 'error');
+        return;
+      }
+      const transfer: DesktopPdfChatTransfer = {
+        composer: { input: inputRef.current?.value ?? input, ...(composerSelectionSourceContext ? { sourceContext: composerSelectionSourceContext } : {}) },
+      };
+      void bridge.returnToReader(pdfChatOwnerState, transfer).then((result) => {
+        if (!result.delivered) notify('PDF 초안 전달을 확인하지 못했습니다. 다시 시도해 주세요.', 'error');
+      }).catch((error: unknown) => notify(error instanceof Error ? error.message : 'Reader로 돌아가지 못했습니다.', 'error'));
+    };
+    window.addEventListener('pagedock-pdf-chat-return-request', returnToReader);
+    return () => window.removeEventListener('pagedock-pdf-chat-return-request', returnToReader);
+  }, [activeSessionId, composerSelectionSourceContext, input, isLoading, notify, pdfChatOwnerState, pdfChatWindowMode]);
 
   const normalizeComparableText = (value: string): string => (
     value
@@ -801,6 +943,9 @@ export function ChatPanel() {
             content: finalContent,
             timestamp: new Date().toISOString(),
             model: event.model || fallbackModel,
+            ...(event.reasoningEffort ? { reasoningEffort: event.reasoningEffort } : {}),
+            ...(event.modelSource ? { modelSource: event.modelSource } : {}),
+            ...(event.reasoningEffortSource ? { reasoningEffortSource: event.reasoningEffortSource } : {}),
           },
         ];
 
@@ -814,7 +959,7 @@ export function ChatPanel() {
         thinkingOpen: false,
         summaryStatus: 'idle',
         summaryStatusMessage: '',
-        selectedModel: event.model || fallbackModel,
+        selectedModel: normalizeModelPreference(event.session?.model ?? current.selectedModel ?? fallbackModel),
         selectedReasoningEffort: normalizeReasoningEffort(
           event.session?.reasoningEffort ?? current.selectedReasoningEffort,
         ),
@@ -852,6 +997,10 @@ export function ChatPanel() {
     recordLookup,
   }: SendPromptOptions) => {
     if (!prompt.trim() || isLoading || !activeSessionFolder || !activeSessionKind) return;
+    if (selectedModelMissing) {
+      notify('저장된 모델을 계정에서 찾을 수 없습니다. 모델 목록을 새로고침하고 모델을 다시 선택해 주세요.', 'error');
+      return;
+    }
     let targetSessionId: string | null = null;
 
     const userMessage = {
@@ -889,9 +1038,9 @@ export function ChatPanel() {
           prompt: prompt.trim(),
           model: selectedModel,
           reasoningEffort: selectedReasoningEffort,
-          currentPdfPath: activeSessionKind === 'pdf'
-            ? (activeSessionPdfPath || activePdf?.path || null)
-            : (activePdf?.path || null),
+          currentPdfPath: canReadChatPdf(sourceContext, activeSessionPdfPath || activePdf?.path)
+            ? (activeSessionPdfPath || activePdf?.path) : null,
+          allowPdfRead: selectedProvider === 'codex' && canReadChatPdf(sourceContext, activeSessionPdfPath || activePdf?.path),
           sourceContext,
           ...(recordLookup ? { recordLookup } : {}),
         }),
@@ -1042,18 +1191,55 @@ export function ChatPanel() {
   const handleSend = () => {
     const prompt = input.trim();
     if (!prompt || isLoading) return;
+    if (isMemoSaveCommand(prompt)) {
+      const answer = [...messages].reverse().find((message) => message.role === 'assistant');
+      if (!answer || !activeSessionId) {
+        notify('저장할 답변이 아직 없습니다.', 'error');
+        return;
+      }
+      const parentQuestion = answer.replyToMessageId
+        ? messages.find((message) => message.id === answer.replyToMessageId)
+        : undefined;
+      const title = answer.content.trim().split(/\r?\n/).map((line) => line.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 80) || 'AI 답변 메모';
+      setMemoPreviewSeed({
+        title,
+        body: answer.content,
+        sourceContext: answer.sourceContext ?? parentQuestion?.sourceContext,
+        sessionId: activeSessionId,
+        answerId: answer.id,
+        provider: selectedProvider,
+        model: answer.model,
+      });
+      setInput('');
+      return;
+    }
+    if (activeSessionKind === 'pdf' && !composerSelectionSourceContext && pdfScope !== 'general'
+      && (!activePdf?.documentId || !(activeSessionPdfPath || activePdf?.path) || (pdfScope === 'page' && !activePdfPage))) {
+      notify('PDF 문서와 페이지를 확인하거나 일반 질문을 선택해 주세요.', 'error');
+      return;
+    }
     if (recordLookupEnabled && (!recordPreview || recordPreviewQuery !== prompt || !recordPreviewHash || recordPreviewLoading)) {
       notify('질문과 포함할 기록을 먼저 확인해 주세요.', 'error');
       return;
     }
-    const sourceContext = activeSessionKind === 'pdf'
+    const sourceContext = composerSelectionSourceContext ?? (activeSessionKind === 'pdf' && pdfScope !== 'general'
       ? {
         id: crypto.randomUUID(),
         scope: pdfScope,
         documentId: activePdf?.documentId,
         page: pdfScope === 'page' ? activePdfPage : undefined,
       } satisfies ChatSourceContext
-      : undefined;
+      : undefined);
+    if (sourceContext?.scope === 'selection') {
+      const currentPdfPath = activeSessionPdfPath || activePdf?.path;
+      const sameDocument = sourceContext.documentId
+        ? sourceContext.documentId === activePdf?.documentId
+        : Boolean(currentPdfPath && currentPdfPath === activePdf?.path);
+      if (activeSessionKind !== 'pdf' || !sameDocument) {
+        notify('선택한 원문이 현재 PDF와 다릅니다. 현재 문장에서 새 인용을 선택해 주세요.', 'error');
+        return;
+      }
+    }
     setInput('');
     setComposerSelectionSourceContext(undefined);
     setDeepSeekDirectComposer(false);
@@ -1063,6 +1249,31 @@ export function ChatPanel() {
     setRecordPreview(null);
     setIncludedRecordIds([]);
     void sendPrompt({ prompt, sourceContext, recordLookup });
+  };
+
+  const openSideChatForPdf = () => {
+    const pdfPath = activeSessionPdfPath || activePdf?.path;
+    if (activeSessionKind !== 'pdf' || !pdfPath || pdfScope === 'general') {
+      notify('현재 PDF 원문을 확인할 수 없습니다.', 'error');
+      return;
+    }
+    const sourceContext: ChatSourceContext = {
+      id: crypto.randomUUID(),
+      scope: pdfScope,
+      documentId: activePdf?.documentId,
+      ...(pdfScope === 'page' && activePdfPage ? { page: activePdfPage } : {}),
+    };
+    const handoff = { sourceContext, pdfPath };
+    const desktop = window.pageDockDesktop?.sideChat;
+    if (desktop) {
+      void desktop.open(handoff).then(() => notify('선택한 PDF 범위를 사이드채팅 초안으로 전달했습니다.', 'success'))
+        .catch(() => notify('사이드채팅 창을 열지 못했습니다.', 'error'));
+      return;
+    }
+    const value = new URLSearchParams({ handoff: JSON.stringify(handoff) });
+    const popup = window.open(`/side-chat#${value.toString()}`, '_blank', 'popup,width=1260,height=860');
+    if (popup) notify('선택한 PDF 범위를 사이드채팅 초안으로 전달했습니다.', 'success');
+    else notify('팝업이 차단되었습니다. 이 사이트의 팝업을 허용해 주세요.', 'error');
   };
 
   const handleDirectDeepSeek = () => {
@@ -1085,7 +1296,33 @@ export function ChatPanel() {
     if (!request || pendingRequestIdsRef.current.has(request.id)) return;
     pendingRequestIdsRef.current.add(request.id);
     consumeChatRequest(request.id);
-    if (request.autoSend) {
+    if (request.selectionCandidate && request.sourceContext?.scope === 'selection') {
+      const currentSelection = composerSelectionSourceContext;
+      const alreadyAttached = currentSelection?.scope === 'selection'
+        && currentSelection.documentId === request.sourceContext.documentId
+        && currentSelection.page === request.sourceContext.page
+        && currentSelection.text === request.sourceContext.text
+        && JSON.stringify(currentSelection.rects ?? []) === JSON.stringify(request.sourceContext.rects ?? []);
+      if (alreadyAttached) {
+        if (request.openPdfChatWindow) void openPdfChatWindow(currentSelection, input);
+        inputRef.current?.focus();
+        return;
+      }
+      const popupOwnsComposer = Boolean(pdfChatOwnerState?.sessionId === activeSessionId && pdfChatOwnerState.composerOwner === 'popup');
+      const hasExistingDraft = Boolean(input.trim() || composerSelectionSourceContext || popupOwnsComposer);
+      if (hasExistingDraft || isLoading) {
+        setPendingSelectionCandidate(request.sourceContext);
+        setConfirmSelectionReplacement(false);
+        setPendingSelectionPopout(Boolean(request.openPdfChatWindow));
+      } else {
+        setComposerSelectionSourceContext(request.sourceContext);
+        setDeepSeekDirectComposer(false);
+        setPendingSelectionCandidate(null);
+        setPendingSelectionPopout(false);
+        if (request.openPdfChatWindow) void openPdfChatWindow(request.sourceContext, input);
+      }
+      inputRef.current?.focus();
+    } else if (request.autoSend) {
       void sendPromptRef.current({
         prompt: request.prompt,
         sourceContext: request.sourceContext,
@@ -1097,7 +1334,41 @@ export function ChatPanel() {
       setDeepSeekDirectComposer(Boolean(request.deepSeekDirect));
       inputRef.current?.focus();
     }
-  }, [consumeChatRequest, pendingChatRequest]);
+  }, [consumeChatRequest, pendingChatRequest, input, composerSelectionSourceContext, isLoading, openPdfChatWindow, pdfChatOwnerState, activeSessionId]);
+
+  const attachSelectionCandidate = (replace: boolean) => {
+    if (!pendingSelectionCandidate) return;
+    if (isLoading) {
+      notify('답변이 끝난 뒤 인용을 바꾸거나 창으로 옮겨 주세요.', 'error');
+      return;
+    }
+    const sameDocument = pendingSelectionCandidate.documentId
+      ? pendingSelectionCandidate.documentId === activePdf?.documentId
+      : Boolean((activeSessionPdfPath || activePdf?.path) === activePdf?.path);
+    if (activeSessionKind !== 'pdf' || !sameDocument) {
+      setPendingSelectionCandidate(null);
+      setConfirmSelectionReplacement(false);
+      notify('문서가 바뀌어 이 인용은 첨부하지 않았습니다. 현재 PDF에서 다시 선택해 주세요.', 'error');
+      return;
+    }
+    if (!replace && (composerSelectionSourceContext || input.trim())) {
+      setConfirmSelectionReplacement(true);
+      return;
+    }
+    const shouldPopout = pendingSelectionPopout;
+    setComposerSelectionSourceContext(pendingSelectionCandidate);
+    setDeepSeekDirectComposer(false);
+    setPendingSelectionCandidate(null);
+    setPendingSelectionPopout(false);
+    setConfirmSelectionReplacement(false);
+    if (shouldPopout) void openPdfChatWindow(pendingSelectionCandidate, input);
+    inputRef.current?.focus();
+  };
+  const discardSelectionCandidate = () => {
+    setPendingSelectionCandidate(null);
+    setPendingSelectionPopout(false);
+    setConfirmSelectionReplacement(false);
+  };
 
   useEffect(() => {
     if (!focusChatMessageId) return;
@@ -1111,7 +1382,16 @@ export function ChatPanel() {
     if (modelId === AUTO_MODEL_ID) return getAutoModelLabel(selectedProvider);
     const model = models.find((m) => m.id === modelId);
     if (model?.display_name) return model.display_name;
-    return modelId.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+    return modelId;
+  };
+
+  const selectModelPreference = (modelId: string) => {
+    const model = modelId === AUTO_MODEL_ID ? models[0] : models.find((item) => item.id === modelId);
+    const supportedEfforts = model?.supported_reasoning_levels?.map((level) => level.effort) ?? [];
+    if (selectedProvider === 'codex' && selectedReasoningEffort !== AUTO_REASONING_EFFORT && !supportedEfforts.includes(selectedReasoningEffort)) {
+      setSelectedReasoningEffort(AUTO_REASONING_EFFORT);
+    }
+    setSelectedModel(modelId);
   };
 
   const handleThinkingToggle = () => {
@@ -1236,7 +1516,7 @@ export function ChatPanel() {
     }
     return undefined;
   }, [isLoading, messages]);
-  const composerSourceContext = activeTurnSourceContext ?? composerSelectionSourceContext ?? (activeSessionKind === 'pdf'
+  const composerSourceContext = activeTurnSourceContext ?? composerSelectionSourceContext ?? (activeSessionKind === 'pdf' && pdfScope !== 'general'
     ? {
       id: 'composer-scope-preview',
       scope: pdfScope,
@@ -1244,6 +1524,8 @@ export function ChatPanel() {
       page: pdfScope === 'page' ? activePdfPage : undefined,
     } satisfies ChatSourceContext
     : undefined);
+  const ownsActivePdfPopup = Boolean(activeSessionId && pdfChatOwnerState?.sessionId === activeSessionId && pdfChatOwnerState.composerOwner === 'popup');
+  const pdfChatComposerReadOnly = activeSessionKind === 'pdf' && (pdfChatPopoutPending || (pdfChatWindowMode ? !ownsActivePdfPopup : ownsActivePdfPopup));
   const composerSourceLabel = composerSourceContext?.scope === 'selection'
     ? `선택문 1${composerSourceContext.page ? ` · p.${composerSourceContext.page}` : ''}`
     : composerSourceContext?.scope === 'page'
@@ -1285,6 +1567,36 @@ export function ChatPanel() {
         {getSourceChipLabel(sourceContext)}
       </button>
     );
+  };
+  const questionForAnswer = (answer: ChatMessage): ChatMessage | undefined => {
+    if (answer.replyToMessageId) return messages.find((message) => message.id === answer.replyToMessageId);
+    const answerIndex = messages.findIndex((message) => message.id === answer.id);
+    for (let index = answerIndex - 1; index >= 0; index -= 1) {
+      if (messages[index]?.role === 'user') return messages[index];
+    }
+    return undefined;
+  };
+  const moveFollowUpToPopout = async (handoff: { sessionId: string; threadId: string; parentMessageId: string; parentThreadId?: string }) => {
+    const pdfChat = window.pageDockDesktop?.pdfChat;
+    if (!pdfChat) {
+      notify('이어진 질문 창을 열 수 없습니다.', 'error');
+      return;
+    }
+    try {
+      const folderPath = activeSessionFolder;
+      if (!folderPath) throw new Error('대화 폴더를 확인할 수 없습니다.');
+      const query = new URLSearchParams({ folderPath, sessionId: handoff.sessionId });
+      const response = await fetch(`/api/sessions?${query.toString()}`, { cache: 'no-store' });
+      const session = await response.json() as Session;
+      const thread = session.followUpThreads?.find((item) => item.id === handoff.threadId);
+      if (!response.ok || !thread || thread.parentMessageId !== handoff.parentMessageId) {
+        throw new Error('이어진 질문 초안을 창으로 옮기지 못했습니다. 다시 시도해 주세요.');
+      }
+      const result = await pdfChat.open({ ...handoff, documentId: activePdf?.documentId });
+      setPdfChatOwnerState(result.state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '이어진 질문 창을 열지 못했습니다.', 'error');
+    }
   };
   const renderRecordContext = (snapshot: ChatRecordContextSnapshot | undefined) => {
     if (!snapshot?.records.length) return null;
@@ -1375,51 +1687,38 @@ export function ChatPanel() {
                 <Loader2 size={10} className="animate-spin" />
               ) : (
                 <>
-                  <span className="truncate">{selectedModel ? displayName(selectedModel) : '모델'}</span>
+                  <span className="truncate">{selectedModelMissing ? `다시 선택: ${selectedModel}` : selectedModel ? displayName(selectedModel) : '모델'}</span>
                   <ChevronDown size={10} strokeWidth={2.5} className="shrink-0" />
                 </>
               )}
             </button>
             {showModelPicker && (
               <div className="absolute right-0 top-full mt-1 w-56 bg-surface-container-lowest rounded-lg shadow-ambient z-50 py-1 max-h-60 overflow-y-auto">
-                {models.map((model) => (
+                <button
+                  onClick={() => { selectModelPreference(AUTO_MODEL_ID); setShowModelPicker(false); }}
+                  className={`w-full text-left px-3 py-1.5 text-[11px] transition-colors ${selectedModel === AUTO_MODEL_ID ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'text-on-surface hover:bg-surface-container-low'}`}
+                >
+                  {getAutoModelLabel(selectedProvider)}
+                </button>
+                {selectedModelMissing && (
+                  <div className="px-3 py-1.5 text-[10px] text-error" role="alert">
+                    이전 모델을 계정에서 찾지 못했습니다. 아래 목록에서 다시 선택해 주세요.
+                  </div>
+                )}
+                {models.filter((model) => model.id !== AUTO_MODEL_ID).map((model) => (
                   <button
                     key={model.id}
-                    onClick={() => { setSelectedModel(model.id); setShowModelPicker(false); }}
+                    disabled={model.catalog_status === 'unconfirmed'}
+                    onClick={() => { selectModelPreference(model.id); setShowModelPicker(false); }}
                     className={`w-full text-left px-3 py-1.5 text-[11px] transition-colors ${
                       model.id === selectedModel
                         ? 'bg-emerald-50 text-emerald-700 font-semibold'
                         : 'text-on-surface hover:bg-surface-container-low'
                     }`}
                   >
-                    {model.display_name || model.id}
+                    {model.display_name || model.id}{model.catalog_status === 'unconfirmed' ? ' · 계정 확인 전' : ''}
                   </button>
                 ))}
-                <div className="mt-1 border-t border-outline-variant/20 p-2">
-                  <label className="block text-[10px] text-outline mb-1">목록에 없는 모델 ID 직접 입력</label>
-                  <input
-                    value={customModel}
-                    onChange={(event) => setCustomModel(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter' || !customModel.trim()) return;
-                      setSelectedModel(customModel.trim());
-                      setShowModelPicker(false);
-                    }}
-                    placeholder="예: 공급자가 지원하는 모델 ID"
-                    className="w-full rounded border border-outline-variant/30 bg-surface px-2 py-1.5 text-[11px] text-on-surface outline-none focus:border-outline"
-                  />
-                  <button
-                    onClick={() => {
-                      if (!customModel.trim()) return;
-                      setSelectedModel(customModel.trim());
-                      setShowModelPicker(false);
-                    }}
-                    disabled={!customModel.trim()}
-                    className="mt-1.5 w-full rounded bg-primary px-2 py-1.5 text-[10px] font-semibold text-on-primary disabled:opacity-50"
-                  >
-                    이 모델 사용
-                  </button>
-                </div>
               </div>
             )}
           </div>
@@ -1449,6 +1748,7 @@ export function ChatPanel() {
             disabled={modelsLoading}
             className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors disabled:opacity-50"
             title="사용 가능한 모델 새로고침"
+            aria-label="사용 가능한 모델 목록 새로고침"
           >
             <RefreshCw size={12} className={modelsLoading ? 'animate-spin' : ''} />
           </button>
@@ -1471,6 +1771,9 @@ export function ChatPanel() {
               : '첫 메시지를 보내면 이 폴더의 연구 대화를 시작하거나 최근 대화를 다시 엽니다.'}
           </div>
         )}
+
+        {modelsError && <div role="alert" className="rounded-xl border border-error/25 bg-error-container/40 px-3 py-2 text-[11px] leading-5 text-error">{modelsError}</div>}
+        {selectedModelMissing && !modelsError && <div role="alert" className="rounded-xl border border-error/25 bg-error-container/40 px-3 py-2 text-[11px] leading-5 text-error">선택한 모델을 현재 계정에서 찾지 못했습니다. 모델 목록을 새로고침하고 다시 선택해 주세요.</div>}
 
         {sessionLoading && messages.length === 0 && (
           <div className="flex gap-2.5">
@@ -1569,12 +1872,28 @@ export function ChatPanel() {
                   <Sparkles size={11} strokeWidth={2} className="text-on-surface-variant" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div
-                    className="chat-markdown selectable-text font-editorial text-on-surface"
-                    style={assistantFontStyle}
+                  <MaybeFollowUpAnswerActions
+                    enabled={activeSessionKind === 'pdf' && Boolean(activeSessionId)}
+                    folderPath={activeSessionFolder || ''}
+                    sessionId={activeSessionId || 'preview-session'}
+                    parentMessage={msg}
+                    sourceContext={questionForAnswer(msg)?.sourceContext ?? msg.sourceContext}
+                    onMoveToPopout={moveFollowUpToPopout}
+                    onSaved={() => notifyChatSaved()}
                   >
-                    <ChatMarkdown content={msg.content} fontSize={chatFontSize} />
-                  </div>
+                    <div className="chat-markdown selectable-text font-editorial text-on-surface" style={assistantFontStyle}>
+                      <ChatMarkdown content={msg.content} fontSize={chatFontSize} />
+                    </div>
+                  </MaybeFollowUpAnswerActions>
+                  <p className="mt-1 text-[9px] leading-4 text-outline">
+                    {msg.model && msg.model !== AUTO_MODEL_ID
+                      ? `${msg.modelSource === 'response' ? '응답 보고 모델' : msg.modelSource === 'resolved_request' ? '요청에서 확인한 모델' : '기록된 모델'}: ${displayName(msg.model)}`
+                      : '답변 당시 모델 정보 없음'}
+                    {' · '}
+                    {msg.reasoningEffort
+                      ? `${msg.reasoningEffortSource === 'response' ? '응답 보고 추론' : msg.reasoningEffortSource === 'resolved_request' ? '요청에서 확인한 추론' : '기록 추론'}: ${getReasoningEffortLabel(msg.reasoningEffort)}`
+                      : '추론 정보 없음'}
+                  </p>
                   {renderSourceChip(msg.sourceContext)}
                   {canRequestDeepSeekWebPerspective(msg) && (
                     <DeepSeekActions
@@ -1655,6 +1974,25 @@ export function ChatPanel() {
 
       {/* Input */}
       <div className="px-4 py-3 shrink-0">
+        {pendingSelectionCandidate && (
+          <section className="mb-2 rounded-xl border border-primary/25 bg-primary-container/25 px-3 py-2" aria-label="선택 원문 후보">
+            <p className="text-[10px] font-semibold text-primary">선택 원문 후보 · p.{pendingSelectionCandidate.page}</p>
+            <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[11px] leading-4 text-on-surface">{pendingSelectionCandidate.text}</p>
+            {confirmSelectionReplacement ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="text-[10px] text-on-surface-variant">작성 중인 질문은 유지합니다. {pendingSelectionPopout ? '이 인용으로 바꾸고 창을 열까요?' : '이번 인용을 바꿀까요?'}</span>
+                <button type="button" onClick={() => { discardSelectionCandidate(); inputRef.current?.focus(); }} className="rounded-md px-2 py-1 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container-lowest">기존 초안 유지</button>
+                <button type="button" disabled={isLoading || pdfChatComposerReadOnly} onClick={() => attachSelectionCandidate(true)} className="rounded-md bg-primary px-2 py-1 text-[10px] font-semibold text-on-primary disabled:opacity-50">{pendingSelectionPopout ? '인용 바꾸고 창 열기' : '인용 바꾸기'}</button>
+              </div>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="text-[10px] text-on-surface-variant">초안은 보존됩니다. {pendingSelectionPopout ? '이 선택을 인용으로 사용해 창을 열 수 있습니다.' : '이 선택을 이번 질문에 붙일 수 있습니다.'}</span>
+                <button type="button" disabled={isLoading || pdfChatComposerReadOnly} onClick={() => attachSelectionCandidate(false)} className="rounded-md bg-primary px-2 py-1 text-[10px] font-semibold text-on-primary disabled:opacity-50">{pendingSelectionPopout ? '인용 첨부 후 창 열기' : composerSelectionSourceContext ? '인용 바꾸기' : '질문에 첨부'}</button>
+                <button type="button" disabled={isLoading} onClick={discardSelectionCandidate} className="rounded-md px-2 py-1 text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container-lowest disabled:opacity-50">후보 닫기</button>
+              </div>
+            )}
+          </section>
+        )}
         {activeSessionKind === 'pdf' && composerSourceContext && (
           <div
             className="mb-2 rounded-lg border border-primary/20 bg-primary-container/35 px-2.5 py-2 text-[10px] leading-4 text-on-primary-container"
@@ -1667,19 +2005,29 @@ export function ChatPanel() {
               <span className="text-on-surface-variant">외부 AI</span>
             </div>
             <p className="mt-1 text-on-surface-variant">
-              선택한 범위의 PDF 내용만 AI에 전송합니다. 별도 확인 창은 표시하지 않습니다.
+              {composerSourceContext.scope === 'selection'
+                ? '선택한 원문을 AI에 전송합니다.'
+                : '전송하면 Codex가 선택한 PDF 범위의 원문을 직접 읽고 분석합니다.'}
             </p>
+            {composerSourceContext.scope === 'selection' && (
+              <div className="mt-2 flex items-start justify-between gap-2 rounded-md border border-primary/15 bg-surface-container-lowest px-2 py-1.5">
+                <p className="line-clamp-2 min-w-0 whitespace-pre-wrap break-words text-[10px] leading-4 text-on-surface">p.{composerSourceContext.page} · {composerSourceContext.text}</p>
+                {composerSelectionSourceContext?.id === composerSourceContext.id && !isLoading && (
+                  <button type="button" onClick={() => setComposerSelectionSourceContext(undefined)} className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold text-on-surface-variant hover:bg-surface-container" aria-label="질문에서 선택 인용 해제">인용 해제</button>
+                )}
+              </div>
+            )}
           </div>
         )}
         <div className="mb-2 flex gap-1.5 overflow-x-auto">
           {quickPrompts.map((prompt) => (
-            <button
-              key={prompt}
+          <button
+            key={prompt}
               onClick={() => {
                 setInput(prompt);
                 inputRef.current?.focus();
               }}
-              disabled={isLoading}
+              disabled={isLoading || pdfChatComposerReadOnly}
               className="h-8 shrink-0 rounded-lg bg-surface-container px-2.5 text-[11px] font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high disabled:opacity-50"
             >
               {prompt.replace('이 논문의 ', '').replace(' 알려줘.', '').replace(' 정리해줘.', '').replace(' 설명해줘.', '')}
@@ -1717,23 +2065,35 @@ export function ChatPanel() {
             {!!recordCandidates.records.length && <><p className="flex items-center gap-1 px-1.5 text-[11px] text-on-surface-variant">검색 결과 {recordCandidates.records.length}개 · 선택 {includedRecordIds.length}개{recordCandidates.omittedCount ? ` · ${recordCandidates.omittedCount}개 더 있음` : ''} · {recordLookupScope === 'library' ? '내 자료 전체' : '현재 PDF'}<InfoHint label="검색 및 발췌 한도 안내" text="한 질문에 최대 8개 기록과 발췌 8,000자까지 포함됩니다. 표시되는 미리보기에서 실제로 보낼 제목, 출처 성격, 내용을 확인하세요." /></p><details className="mx-1.5 rounded border border-outline-variant/15 px-2 py-1"><summary className="cursor-pointer text-[11px] font-semibold">{recordPreviewHash ? '실제 보낼 발췌 확인' : '발췌 미리보기 준비 중'}</summary>{recordPreview?.records.map((record) => <div key={record.id} className="mt-2 whitespace-pre-wrap text-[11px] leading-5"><b>{record.title}</b><span className="block text-on-surface-variant">{studioDraftHrefFromRecordId(record.id) ? '개인 초안 · 검토 전 · 문헌 근거 아님' : `${recordOriginForDisplay(record)} · ${recordProvenanceForDisplay(record)}`}</span><span className="block">{record.excerpt}</span><details className="mt-1"><summary className="cursor-pointer text-[10px] text-outline">고급 정보 · 자료 식별자</summary><code className="block break-all text-[10px] text-outline">{record.id}</code></details></div>)}</details></>}
           </div>}
         </section>}
+        {pdfChatComposerReadOnly && (
+          <p role="status" className="mb-2 rounded-lg border border-primary/20 bg-primary-container/35 px-2.5 py-2 text-[10px] leading-4 text-on-primary-container">
+            {pdfChatPopoutPending ? 'PDF 질문창으로 초안을 옮기는 중입니다.' : 'PDF 질문창에서 작성 중입니다. 대화를 이어가려면 창을 Reader로 돌려 주세요.'}
+          </p>
+        )}
         <div className="flex items-end gap-2 bg-surface-container-low rounded-xl px-3 py-2.5">
           {activeSessionKind === 'pdf' && (
+            <>
             <select
               value={pdfScope}
-              onChange={(event) => setPdfScope(event.target.value === 'page' ? 'page' : 'pdf')}
-              disabled={isLoading}
+              onChange={(event) => setPdfScope(event.target.value === 'page' ? 'page' : event.target.value === 'general' ? 'general' : 'pdf')}
+              disabled={isLoading || pdfChatComposerReadOnly}
               className="h-7 max-w-24 shrink-0 rounded-md bg-surface-container-high px-1.5 text-[10px] font-semibold text-on-surface-variant outline-none disabled:opacity-50"
               aria-label="PDF 질문 출처 범위"
               title={pdfScope === 'page' ? `현재 페이지 ${activePdfPage}` : '현재 PDF'}
             >
-              <option value="pdf">현재 PDF</option>
-              <option value="page">현재 페이지</option>
+              <option value="pdf">현재 PDF 읽기</option>
+              <option value="page">현재 페이지 읽기</option>
+              <option value="general">일반 질문</option>
             </select>
+            <button type="button" onClick={openSideChatForPdf} disabled={isLoading || pdfScope === 'general' || (pdfScope === 'page' && !activePdfPage)} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-primary-container px-2 text-[10px] font-semibold text-primary disabled:opacity-50" title={pdfScope === 'page' ? '현재 페이지 범위를 사이드채팅에 전달' : 'PDF 범위를 사이드채팅에 전달'}>
+              <ExternalLink size={11} /> 사이드채팅
+            </button>
+            </>
           )}
           <textarea
             ref={inputRef}
             value={input}
+            disabled={pdfChatComposerReadOnly}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (shouldSubmitChatOnEnter(e)) { e.preventDefault(); handleSend(); }
@@ -1745,7 +2105,7 @@ export function ChatPanel() {
           />
           <button
             onClick={handleSend}
-            disabled={isLoading || !selectedModel || !activeSessionFolder || !activeSessionKind || (recordLookupEnabled && (!recordPreview || recordPreviewQuery !== input.trim() || !recordPreviewHash || recordPreviewLoading))}
+            disabled={isLoading || pdfChatComposerReadOnly || !selectedModel || selectedModelMissing || !activeSessionFolder || !activeSessionKind || (recordLookupEnabled && (!recordPreview || recordPreviewQuery !== input.trim() || !recordPreviewHash || recordPreviewLoading))}
             className="w-7 h-7 rounded-lg bg-primary text-on-primary flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 shrink-0"
           >
             <Send size={13} strokeWidth={2} />
@@ -1821,6 +2181,7 @@ export function ChatPanel() {
         candidate={knowledgePromotionCandidate}
         onClose={() => setKnowledgePromotionCandidate(null)}
       />
+      {memoPreviewSeed && <AnswerMemoPreview seed={memoPreviewSeed} onCancel={() => setMemoPreviewSeed(null)} onSaved={() => setMemoPreviewSeed(null)} />}
     </div>
   );
 }

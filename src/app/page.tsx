@@ -120,7 +120,7 @@ export default function AppPage() {
       ...currentState,
       selectedNode: pdf,
       activePdf: pdf,
-      activeSessionFolder: parentFolderPath,
+      activeSessionFolder: parentFolderPath || '.',
       activeSessionKind: 'pdf' as const,
       activeSessionPdfPath: pdf.path,
       activeSessionId: keepCurrentSession ? currentState.activeSessionId : null,
@@ -197,7 +197,7 @@ export default function AppPage() {
   const openSession = useCallback((session: Pick<Session, 'id' | 'folderPath' | 'sessionKind' | 'pdfPath'>) => {
     setState((s) => ({
       ...s,
-      activeSessionFolder: session.folderPath,
+      activeSessionFolder: session.folderPath || (session.sessionKind === 'pdf' ? '.' : ''),
       activeSessionKind: session.sessionKind,
       activeSessionPdfPath: session.pdfPath || null,
       activeSessionId: session.id,

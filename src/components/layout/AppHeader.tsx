@@ -190,7 +190,7 @@ export function AppHeader({ active, actions, onSearch }: AppHeaderProps) {
         {item.label}
       </Link>)}
     </nav>}
-    {helpOpen && <HelpDialog active={active === 'notes' ? 'sources' : active} onClose={() => setHelpOpen(false)} />}
+    {helpOpen && <HelpDialog active={active} onClose={() => setHelpOpen(false)} />}
     </>
   );
 }

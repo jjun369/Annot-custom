@@ -1,4 +1,5 @@
 mod assets;
+mod folders;
 mod knowledge;
 pub mod processing;
 mod search;
@@ -13,7 +14,7 @@ use std::{
 };
 use store::*;
 
-static LOCK: Mutex<()> = Mutex::new(());
+static LOCK: &Mutex<()> = &crate::LIBRARY_LOCK;
 fn json_reply(v: V) -> Reply {
     Reply::json(v)
 }
@@ -43,6 +44,28 @@ fn valid_recovery(id: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
+fn valid_chat_source_anchor(source: &V) -> bool {
+    let scope = s(&source["scope"]);
+    let page = source["page"].as_u64().is_some_and(|value| value > 0);
+    !s(&source["id"]).trim().is_empty()
+        && s(&source["id"]).chars().count() <= 200
+        && matches!(scope, "selection" | "page" | "pdf")
+        && source["rects"]
+            .as_array()
+            .is_none_or(|rects| rects.len() <= 128)
+        && match scope {
+            "selection" => {
+                page && !s(&source["text"]).trim().is_empty()
+                    && s(&source["text"]).chars().count() <= 12_000
+                    && source["rects"]
+                        .as_array()
+                        .is_some_and(|rects| !rects.is_empty())
+            }
+            "page" => page,
+            "pdf" => true,
+            _ => false,
+        }
+}
 fn recovered(root: &Path) -> Vec<V> {
     let mut out = vec![];
     if let Ok(entries) = std::fs::read_dir(recovery(root)) {
@@ -70,15 +93,22 @@ fn note_request(root: &Path, method: &str, q: &Request) -> Result<Reply, String>
     let st = studio(root)?;
     if method == "GET" {
         if let Some(id_) = q.query.get("id").filter(|s| !s.is_empty()) {
-            return Ok(json_reply(studio::detail(&k, &st, id_)?));
+            let mut detail = studio::detail(&k, &st, id_)?;
+            if let Err(warning) = folders::snapshot(&k) {
+                detail["source"]["folderId"] = V::Null;
+                detail["note"]["folderId"] = V::Null;
+                detail["folderWarning"] = json!(warning);
+            }
+            return Ok(json_reply(detail));
         }
+        let (folders, folder_warning) = folders::read_projection(&k);
         let mut items = vec![];
         for n in list(&k, "notes")
             .iter()
             .filter(|n| n["trashedAt"].is_null())
         {
             let src = studio::source(n, &st);
-            items.push(json!({"kind":"memo","id":n["id"],"title":src["title"],"updatedAt":src["updatedAt"],"tags":src["tags"]}));
+            items.push(json!({"kind":"memo","id":n["id"],"title":src["title"],"updatedAt":src["updatedAt"],"tags":src["tags"],"folderId":if folder_warning.is_some(){V::Null}else{n["folderId"].clone()}}));
         }
         for t in list(&k, "topics") {
             items.push(json!({"kind":"topic","id":t["id"],"title":t["title"],"updatedAt":t["updatedAt"],"tags":[]}));
@@ -90,9 +120,12 @@ fn note_request(root: &Path, method: &str, q: &Request) -> Result<Reply, String>
             items.push(json!({"kind":"draft","id":d["id"],"title":d["title"],"updatedAt":d["updatedAt"],"revision":d["revision"],"tags":[]}));
         }
         items.sort_by(|a, b| s(&b["updatedAt"]).cmp(s(&a["updatedAt"])));
-        return Ok(json_reply(
-            json!({"scope":scope(root),"items":items,"recovery":recovered(root)}),
-        ));
+        let mut result =
+            json!({"scope":scope(root),"items":items,"folders":folders,"recovery":recovered(root)});
+        if let Some(warning) = folder_warning {
+            result["folderWarning"] = json!(warning);
+        }
+        return Ok(json_reply(result));
     }
     if method != "POST" {
         return Err("지원하지 않는 메모 작업입니다.".into());
@@ -121,7 +154,7 @@ fn note_request(root: &Path, method: &str, q: &Request) -> Result<Reply, String>
     };
     if b["action"] == "recover" {
         let v = json!({"id":key,"title":s(&b["title"]),"text":s(&b["text"]),"tags":tags,
-        "noteId":s(&b["noteId"]),"expectedUpdatedAt":s(&b["expectedUpdatedAt"]),"updatedAt":now()});
+        "noteId":s(&b["noteId"]),"expectedUpdatedAt":s(&b["expectedUpdatedAt"]),"folderId":folders::requested_id(&b, "folderId")?,"updatedAt":now()});
         write(&file, &v)?;
         return Ok(json_reply(v));
     }
@@ -157,12 +190,49 @@ fn note_request(root: &Path, method: &str, q: &Request) -> Result<Reply, String>
         ));
         edit["title"] = json!(title);
         let source = studio::edit_source(root, &k, &mut st, &edit)?;
-        return Ok(json_reply(json!({"source":source,"duplicate":false})));
+        return Ok(json_reply(
+            json!({"folderId":source["folderId"],"source":source,"duplicate":false}),
+        ));
     }
+    let source_anchors = if b.get("sourceAnchors").is_some() {
+        let anchors = list(&b, "sourceAnchors");
+        if anchors.len() > 16
+            || anchors
+                .iter()
+                .any(|anchor| !valid_chat_source_anchor(anchor))
+        {
+            return Err("메모 원문 출처를 확인해 주세요.".into());
+        }
+        json!(anchors)
+    } else {
+        json!([])
+    };
+    let provenance = if b.get("provenance").is_some() {
+        let p = &b["provenance"];
+        let ai = &p["ai"];
+        if p["kind"] != "ai_inference"
+            || !ai.is_object()
+            || ["answerId", "sessionId"]
+                .iter()
+                .any(|key| s(&ai[*key]).is_empty() || s(&ai[*key]).chars().count() > 200)
+            || ["provider", "model"].iter().any(|key| {
+                ai.get(*key).is_some_and(|value| {
+                    !value.is_null() && (!value.is_string() || s(value).chars().count() > 160)
+                })
+            })
+        {
+            return Err("AI 답변 출처를 확인해 주세요.".into());
+        }
+        json!({"kind":"ai_inference","ai":{"answerId":ai["answerId"],"sessionId":ai["sessionId"],
+            "provider":ai.get("provider"),"model":ai.get("model"),"generatedAt":ai.get("generatedAt")}})
+    } else {
+        V::Null
+    };
     let mut k = k;
     let (n, dup) = capture(
         &mut k,
-        &json!({"text":b["text"],"title":title,"initialTags":tags,"requestId":format!("memo:{}",key),"sourceName":"개인 메모"}),
+        &json!({"text":b["text"],"title":title,"initialTags":tags,"requestId":format!("memo:{}",key),
+            "sourceName":if provenance.is_null(){"개인 메모"}else{"AI 답변"},"sourceAnchors":source_anchors,"provenance":provenance,"folderId":b["folderId"]}),
     )?;
     if dup.as_ref().map(|x| x["trashed"] == true).unwrap_or(false) {
         return Ok(Reply::error(
@@ -182,7 +252,7 @@ fn note_request(root: &Path, method: &str, q: &Request) -> Result<Reply, String>
     let d = studio::detail(&k, &st, &nid)?;
     let duplicate = dup.is_some() && s(&d["note"]["requestId"]) != format!("memo:{}", key);
     Ok(json_reply(
-        json!({"source":d["source"],"duplicate":duplicate}),
+        json!({"source":d["source"],"folderId":d["note"]["folderId"],"duplicate":duplicate}),
     ))
 }
 fn view(root: &Path, method: &str, q: &Request) -> Result<Reply, String> {
@@ -344,7 +414,7 @@ fn studio_request(root: &Path, method: &str, q: &Request) -> Result<Reply, Strin
             let mut k = k;
             let (n, d) = capture(
                 &mut k,
-                &json!({"text":text,"title":title,"sourceName":format!("Sources 개인 메모 · {}",title)}),
+                &json!({"text":text,"title":title,"sourceName":format!("Sources 개인 메모 · {}",title),"folderId":b["folderId"]}),
             )?;
             if d.as_ref().map(|d| d["trashed"] == true).unwrap_or(false) {
                 return Err("같은 자료가 휴지통에 있습니다. 먼저 복원해 주세요.".into());
@@ -411,7 +481,7 @@ fn studio_request(root: &Path, method: &str, q: &Request) -> Result<Reply, Strin
             }
             let mut k = k;
             let mut input = json!({"text":d["text"],"title":d["title"],"sourceName":format!("Studio · {}",s(&d["title"])),
-          "requestId":format!("draft:{}:{}",s(&d["id"]),d["revision"]),"studioDraft":{"id":d["id"],"revision":d["revision"],"references":d["references"]}});
+          "requestId":format!("draft:{}:{}",s(&d["id"]),d["revision"]),"folderId":b["folderId"],"studioDraft":{"id":d["id"],"revision":d["revision"],"references":d["references"]}});
             let anchors: Vec<V> = list(&d, "references")
                 .iter()
                 .filter_map(|r| r["evidenceSnapshot"].get("anchor").cloned())
@@ -450,6 +520,25 @@ fn dispatch(q: &Request) -> Result<Reply, String> {
     let method = q.method.as_str();
     match q.path.as_str() {
         "/api/notes" => note_request(root, method, q),
+        "/api/notes/folders" if method == "GET" => {
+            let (folders, warning) = folders::read_projection(&knowledge(root)?);
+            let mut result = json!({"folders":folders});
+            if let Some(warning) = warning {
+                result["folderWarning"] = json!(warning);
+            }
+            Ok(json_reply(result))
+        }
+        "/api/notes/folders" if method == "POST" => {
+            if q.body.len() > 2_097_152 {
+                return Ok(Reply::error(413, "요청이 너무 큽니다."));
+            }
+            let mut k = knowledge(root)?;
+            let (result, changed) = folders::mutate(&mut k, &q.json()?)?;
+            if changed {
+                save_knowledge(root, &k)?;
+            }
+            Ok(json_reply(result))
+        }
         "/api/notes/view" => view(root, method, q),
         "/api/record-trash" => trash_records(root, method, q),
         "/api/sources-studio" => studio_request(root, method, q),

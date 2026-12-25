@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CircleHelp, Highlighter, MoreHorizontal, NotebookPen, Sparkles } from 'lucide-react';
+import { ExternalLink, Highlighter, MessageSquareText, MoreHorizontal, NotebookPen, Sparkles } from 'lucide-react';
 import { HighlightWorkKind } from '@/types';
 
 export interface SelectionActionBarProps {
   left: number;
   top: number;
+  onAsk: () => void;
   onExplain: () => void;
+  onPopup: () => void;
   onDeepSeek: () => void;
   onSideChat: () => void;
   onLibraryEvidence?: () => void;
@@ -31,7 +33,9 @@ function preserveSelection(event: React.MouseEvent<HTMLButtonElement>): void {
 export function SelectionActionBar({
   left,
   top,
+  onAsk,
   onExplain,
+  onPopup,
   onDeepSeek,
   onSideChat,
   onLibraryEvidence,
@@ -74,7 +78,7 @@ export function SelectionActionBar({
   return (
     <div
       ref={rootRef}
-      className="fixed z-[70] flex max-w-[calc(100vw-16px)] items-center gap-0.5 rounded-xl border border-outline-variant/35 bg-surface-container-lowest/95 p-1 shadow-ambient backdrop-blur-sm"
+      className="fixed z-[70] flex max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-xl border border-outline-variant/35 bg-surface-container-lowest/95 p-1 shadow-ambient backdrop-blur-sm"
       style={{ left, top }}
       role="toolbar"
       aria-label="선택한 PDF 문장 작업"
@@ -82,46 +86,57 @@ export function SelectionActionBar({
       <button
         type="button"
         onMouseDown={preserveSelection}
-        onClick={action(onImportant)}
-        className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-tertiary-fixed hover:bg-surface-container"
-        aria-label="선택 영역을 중요로 표시"
-        title="중요 표시"
+        onClick={action(onAsk)}
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-primary/20 bg-primary-container px-2 text-[11px] font-semibold text-primary hover:bg-primary-container/70"
+        aria-label="선택 영역으로 질문하기"
+        title="오른쪽 대화창에 원문을 첨부하고 직접 질문하기"
       >
-        <Highlighter size={12} aria-hidden="true" />
-        중요
-      </button>
-      <button
-        type="button"
-        onMouseDown={preserveSelection}
-        onClick={action(onUnclear)}
-        className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-study-unclear hover:bg-study-unclear-container"
-        aria-label="선택 영역을 이해 필요로 표시"
-        title="나중에 다시 볼 이해 필요 기록"
-      >
-        <CircleHelp size={12} aria-hidden="true" />
-        이해 필요
+        <MessageSquareText size={12} aria-hidden="true" />
+        <span className="max-[560px]:hidden">질문하기</span>
       </button>
       <button
         type="button"
         onMouseDown={preserveSelection}
         onClick={action(onExplain)}
-        className="inline-flex h-7 items-center gap-1 rounded-lg border border-primary/20 bg-primary-container px-2 text-[11px] font-semibold text-primary hover:bg-primary-container/70"
-        aria-label="선택 영역을 AI로 설명"
-        title="선택 문장을 AI에게 설명 요청"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-on-surface hover:bg-surface-container"
+        aria-label="선택 영역 바로 설명"
+        title="선택한 원문을 바로 설명합니다. 작성 중인 질문은 유지됩니다."
       >
-        <Sparkles size={13} aria-hidden="true" />
-        AI 설명
+        <Sparkles size={12} aria-hidden="true" />
+        <span className="max-[560px]:hidden">바로 설명</span>
+      </button>
+      <button
+        type="button"
+        onMouseDown={preserveSelection}
+        onClick={action(onPopup)}
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-ai-reference hover:bg-ai-reference-container/60"
+        aria-label="선택 영역을 창으로 질문"
+        title="선택한 원문으로 별도 창에서 질문하기"
+      >
+        <ExternalLink size={12} aria-hidden="true" />
+        <span className="max-[560px]:hidden">창으로 질문</span>
+      </button>
+      <button
+        type="button"
+        onMouseDown={preserveSelection}
+        onClick={action(onImportant)}
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-tertiary-fixed hover:bg-surface-container"
+        aria-label="선택 영역을 하이라이트"
+        title="선택 영역 하이라이트"
+      >
+        <Highlighter size={12} aria-hidden="true" />
+        <span className="max-[560px]:hidden">하이라이트</span>
       </button>
       <button
         type="button"
         onMouseDown={preserveSelection}
         onClick={action(onNote)}
-        className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-on-surface hover:bg-surface-container"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-on-surface hover:bg-surface-container"
         aria-label="선택 영역에 메모 남기기"
         title="메모 남기기"
       >
         <NotebookPen size={12} aria-hidden="true" />
-        메모
+        <span className="max-[560px]:hidden">메모</span>
       </button>
       <div className="relative">
         <button
@@ -139,6 +154,7 @@ export function SelectionActionBar({
         {moreMenuOpen && (
           <div id="pdf-selection-more-menu" role="menu" className="absolute right-0 top-full z-10 mt-1 w-44 rounded-xl border border-outline-variant/25 bg-surface-container-lowest p-1 shadow-ambient" aria-label="선택 영역의 더 많은 작업">
             <p className="px-2 py-1 text-[10px] font-semibold tracking-wide text-on-surface-variant">표시</p>
+            <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onUnclear)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">이해 필요로 표시</button>
             {onLibraryEvidence && <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onLibraryEvidence)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">표시 저장 후 근거 대화</button>}
             <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onConcept)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">개념/정의로 표시</button>
             <button type="button" role="menuitem" onMouseDown={preserveSelection} onClick={action(onMemorize)} className="w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-on-surface hover:bg-surface-container">외울 것으로 표시</button>

@@ -3,19 +3,58 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 use tauri::{
     ipc::{InvokeBody, Response},
     Manager, WebviewWindow,
 };
 pub struct Library(pub PathBuf);
+
+#[derive(Default)]
+pub struct BackupSelection(Mutex<Option<(String, PathBuf, u64, String)>>);
+
+impl BackupSelection {
+    pub fn store(&self, path: PathBuf, version: u64, digest: String) -> Result<String, String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        *self.0.lock().map_err(|_| "복구 파일 선택 상태 오류")? =
+            Some((id.clone(), path, version, digest));
+        Ok(id)
+    }
+
+    pub fn take(&self, id: &str) -> Result<(PathBuf, u64, String), String> {
+        let mut selected = self.0.lock().map_err(|_| "복구 파일 선택 상태 오류")?;
+        let Some((expected, _, _, _)) = selected.as_ref() else {
+            return Err("확인한 복구 ZIP을 다시 선택해 주세요.".into());
+        };
+        if expected != id {
+            return Err("복구 ZIP 선택이 만료되었습니다. 다시 선택해 주세요.".into());
+        }
+        selected
+            .take()
+            .map(|(_, path, version, digest)| (path, version, digest))
+            .ok_or_else(|| "복구 ZIP 선택이 만료되었습니다. 다시 선택해 주세요.".into())
+    }
+}
+
 pub fn library(config: &Path, documents: &Path) -> PathBuf {
+    library_with_override(
+        config,
+        documents,
+        std::env::var_os("PAGEDOCK_ROOT").map(PathBuf::from),
+    )
+}
+
+fn library_with_override(
+    config: &Path,
+    documents: &Path,
+    override_root: Option<PathBuf>,
+) -> PathBuf {
     let configured = std::fs::read(config.join("config.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .and_then(|v| v["workspaceRoot"].as_str().map(PathBuf::from));
-    std::env::var_os("PAGEDOCK_ROOT")
-        .map(PathBuf::from)
+    override_root
         .or(configured)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| documents.join("PageDock Native Preview"))
@@ -143,7 +182,10 @@ pub async fn native_request(
         return Err("Expected binary request".into());
     };
     let req = Request::decode(data, window.state::<Library>().0.clone())?;
-    if req.path == "/api/smoke-finish" && std::env::args().any(|a| a == "--native-smoke-test") {
+    if req.path == "/api/smoke-finish"
+        && std::env::args()
+            .any(|arg| arg == "--native-smoke-test" || arg == "--native-ui-smoke-test")
+    {
         let status = if req.query.get("result").is_some_and(|s| s == "ok") {
             0
         } else {
@@ -164,6 +206,21 @@ pub async fn native_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_uses_saved_library_path_on_next_launch() {
+        let temp =
+            std::env::temp_dir().join(format!("pagedock-config-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp).unwrap();
+        let restored = temp.join("restored-library");
+        std::fs::create_dir(&restored).unwrap();
+        std::fs::write(
+            temp.join("config.json"),
+            json!({"workspaceRoot":restored}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(library_with_override(&temp, &temp, None), restored);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
     #[test]
     fn framed_upload() {
         let req=Request::decode(b"{\"path\":\"/api/notes\",\"method\":\"POST\",\"query\":{},\"headers\":{},\"size\":2,\"files\":[{\"field\":\"image\",\"name\":\"a\",\"mime\":\"image/png\",\"size\":3}]}\n{}\x00\xff\n",PathBuf::new()).unwrap();

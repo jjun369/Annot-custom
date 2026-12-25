@@ -122,8 +122,26 @@ export interface Session {
   updatedAt: string;
   messages: ChatMessage[];
   turnSummaries?: SessionTurnSummary[];
+  /** Additive quoted follow-up branches; never mixed into top-level messages. */
+  followUpThreads?: FollowUpThread[];
   model?: string;
   reasoningEffort?: ReasoningEffort;
+}
+
+export interface FollowUpThread {
+  id: string;
+  parentThreadId?: string;
+  parentMessageId: string;
+  parentQuestionMessageId: string;
+  quote: string;
+  sourceContext?: ChatSourceContext;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
+  /** Local editable composer draft, persisted so popup moves can recover it. */
+  draft?: string;
+  /** Current editable WebView owner; a new owner supersedes an old window. */
+  draftOwnerId?: string;
 }
 
 export interface ChatMessage {
@@ -134,6 +152,13 @@ export interface ChatMessage {
   libraryEvidence?: import('@/lib/library-evidence-types').LibraryEvidenceSnapshot;
   libraryCitations?: import('@/lib/library-evidence-types').LibraryCitation[];
   model?: string;
+  /** Actual model ID reported for this answer; older messages may omit it. */
+  reasoningEffort?: ReasoningEffort;
+  modelSource?: 'response' | 'resolved_request';
+  reasoningEffortSource?: 'response' | 'resolved_request';
+  /** Preference used to request the answer, kept separately from actual metadata. */
+  requestedModel?: string;
+  requestedReasoningEffort?: ReasoningEffort;
   sourceContext?: ChatSourceContext;
   /** Exact bounded local-note excerpts included for this turn; absent means no note lookup. */
   recordContext?: ChatRecordContextSnapshot;

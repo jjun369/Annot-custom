@@ -9,6 +9,7 @@ import type {
 } from '@/lib/knowledge-store';
 import { KNOWLEDGE_PROVENANCE_LABELS, knowledgePromotionKinds } from '@/lib/knowledge-provenance';
 import type { ChatSourceContext } from '@/types';
+import { FolderDestination } from '@/components/notes/FolderDestination';
 
 export interface KnowledgePromotionCandidate {
   text: string;
@@ -55,6 +56,7 @@ export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: Kno
   const [kind, setKind] = useState<KnowledgeProvenanceKind>('general_note');
   const [originDate, setOriginDate] = useState('');
   const [memo, setMemo] = useState('');
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -63,6 +65,7 @@ export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: Kno
     setKind(candidate.defaultKind);
     setOriginDate(candidate.originDate || (candidate.defaultKind === 'ai_inference' ? today() : ''));
     setMemo(candidate.initialMemo || '');
+    setFolderId(null);
     setBusy(false);
     setError('');
   }, [candidate]);
@@ -114,6 +117,7 @@ export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: Kno
             text,
             sourceName: candidate.sourceName,
             provenance,
+            folderId,
             sourceAnchors: candidate.sourceAnchors,
           }],
         }),
@@ -176,6 +180,7 @@ export function KnowledgePromotionDialog({ candidate, onClose, onCaptured }: Kno
           <label className="block text-[11px] font-semibold text-on-surface">수집 메모 (선택)
             <textarea value={memo} onChange={(event) => setMemo(event.target.value)} maxLength={10_000} placeholder="왜 이 내용을 다시 보고 싶은지, 내 해석은 무엇인지 남겨 두세요." className="mt-1 min-h-24 w-full rounded-lg border border-outline-variant/30 bg-surface px-3 py-2 text-sm text-on-surface outline-none focus:border-outline" />
           </label>
+          <FolderDestination value={folderId} onChange={setFolderId} disabled={busy} />
           {error && <p className="rounded-lg bg-error-container px-3 py-2 text-[11px] leading-5 text-on-error-container">{error}</p>}
         </div>
 

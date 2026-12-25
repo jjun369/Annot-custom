@@ -1,6 +1,6 @@
 {
   "name": "pagedock",
-  "version": "0.12.0",
+  "version": "0.14.0",
   "description": "A local-first PDF study workspace with optional AI assistance.",
   "author": "PageDock contributors",
   "private": true,
@@ -16,7 +16,8 @@
     "verify:release": "npm run docs:check && npm run lint && tsc --noEmit --incremental false && npm run test && npm run build && npm run assets:icons",
     "start": "npm run dev:desktop",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:native:sidechat": "node scripts/smoke-native-sidechat.mjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",
